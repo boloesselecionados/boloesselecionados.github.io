@@ -30,6 +30,7 @@
          truque da Apple de misturar um serif leve e itálico com o sans
          bold (ex.: "iPad air", "MacBook Air"), pra dar "mais estilos entre
          as fontes" sem virar bagunça tipográfica. -->
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
@@ -291,12 +292,12 @@
              já estava salvo (ver script.js: mostrarCartoes/
              exibirResultadoSalvo). -->
         <div id="resultadosArea">
-            <div class="empty-state">⏳ Aguardando o resultado deste concurso</div>
+            <div class="loading-skeleton">🔄 Carregando resultado...</div>
         </div>
 
         <!-- Área de cartões -->
         <div id="cartoesArea">
-            <div class="empty-state">📋 Selecione um concurso para ver os cartões</div>
+            
         </div>
     </div>
 </div>
@@ -352,23 +353,16 @@
             // preso rodando o JS antigo até ser fechado manualmente, mesmo com
             // o SW novo já ativo. Força reload automático assim que isso
             // acontecer, pra nunca mais depender do usuário perceber sozinho.
+            // Na 1ª visita não havia versão antiga: recarregar só abriria o site 2x.
+            let tinhaVersao = !!navigator.serviceWorker.controller;
             let swAtualizando = false;
             navigator.serviceWorker.addEventListener('controllerchange', () => {
+                if (!tinhaVersao) { tinhaVersao = true; return; }
                 if (swAtualizando) return;
                 swAtualizando = true;
                 window.location.reload();
             });
         }
-
-        // Forçar recarregamento dos bolões especiais
-        setTimeout(() => {
-            if (typeof carregarBolaoAtivo === 'function') {
-                carregarBolaoAtivo();
-            }
-            if (typeof carregarBolaoAberto === 'function') {
-                carregarBolaoAberto();
-            }
-        }, 2000);
     </script>
 </body>
 </html>

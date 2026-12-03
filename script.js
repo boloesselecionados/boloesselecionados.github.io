@@ -1,7 +1,4 @@
-let cartoes = [];
-let resultadosMega = {};
-let resultadosLotofacil = {};
-let resultadosQuina = {};
+
 let resultadosMaisMilionaria = {};
 let loteriaAtual = 'mega';
 // Config central de "k" (dezenas sorteadas) e universo de números por
@@ -1167,7 +1164,7 @@ function limparEstadoCompleto() {
     
     const resultadosArea = document.getElementById('resultadosArea');
     if (resultadosArea) {
-        resultadosArea.innerHTML = '<div class="empty-state">⏳ Aguardando o resultado deste concurso</div>';
+        resultadosArea.innerHTML = HTML_CARREGANDO_RESULTADO;
     }
 
     const cartoesArea = document.getElementById('cartoesArea');
@@ -1190,23 +1187,26 @@ async function exibirResultadoSalvo(loteria, concurso, numerosSorteados) {
     const bolaoSelect = document.getElementById('bolaoSelect');
     const bolaoFiltro = bolaoSelect ? bolaoSelect.value : 'todos';
     
-    showLoading('Carregando resultado...');
-    
-    try {
-        let query = db.collection('cartoes')
-            .where('tipo', '==', loteria)
-            .where('concurso', '==', concurso);
+    // O resultado já está na mão: mostra os números na hora, enquanto os
+    // cartões chegam (antes a tela inteira ficava coberta pelo "Carregando").
+    if (!selecaoAindaAtual(loteria, concurso)) return;
+    const areaAguardando = document.getElementById('cartoesArea');
+    if (areaAguardando) areaAguardando.innerHTML = '';
+    area.innerHTML = `<div class="numeros-sorteados-titulo">🎱 ${loteria === 'duplasena' ? '1º Sorteio' : 'Números Sorteados'}</div>
+        <div class="numeros-sorteados">${numerosSorteados.map(n => `<div class="numero-sorteado-card">${n.toString().padStart(2, '0')}</div>`).join('')}</div>
+        <div class="loading-skeleton">🔄 Conferindo os cartões...</div>`;
 
-        const [snapshot, trevosSorteados, mesSorteSorteado, numerosSorteados2] = await Promise.all([
-            query.get(),
+    try {
+        const [listaCartoes, trevosSorteados, mesSorteSorteado, numerosSorteados2] = await Promise.all([
+            lerCartoesConcurso(loteria, concurso),
             buscarTrevosConferidos(loteria, concurso),
             buscarMesSorteConferido(loteria, concurso),
             buscarSegundoSorteioConferido(loteria, concurso)
         ]);
 
+        if (!selecaoAindaAtual(loteria, concurso, bolaoFiltro)) return;
         const cartoesFiltrados = [];
-        snapshot.forEach(doc => {
-            const d = doc.data();
+        listaCartoes.forEach(d => {
             if (d && d.numeros) {
                 const bolao = d.bolao || 'Sem Bolão';
                 if (bolaoFiltro !== 'todos' && bolao !== bolaoFiltro) {
@@ -1593,33 +1593,35 @@ async function mostrarCartoes(numerosSorteados = null, trevosSorteados = null) {
         return;
     }
     
-    const jaConferido = await verificarResultadoConferido(loteriaAtual, concurso);
-    if (jaConferido) {
+    const loteria = loteriaAtual;
+    const resultado = await lerResultadoConferido(loteria, concurso);
+    if (!selecaoAindaAtual(loteria, concurso)) return;
+    if (resultado.estado === 'conferido') {
         console.log('✅ Resultado já conferido, exibindo resultado salvo com marcação');
-        await exibirResultadoSalvo(loteriaAtual, concurso, jaConferido);
+        await exibirResultadoSalvo(loteria, concurso, resultado.dados.numeros);
         return;
     }
+    // Só diz "Aguardando" depois que o banco RESPONDEU que não há resultado.
+    const areaResultado = document.getElementById('resultadosArea');
+    if (areaResultado) areaResultado.innerHTML = resultado.estado === 'erro' ? HTML_ERRO_RESULTADO : HTML_AGUARDANDO_RESULTADO;
     
     const bolaoFiltro = bolaoSelect ? bolaoSelect.value : 'todos';
     
     container.innerHTML = '<div class="loading-skeleton">🔄 Carregando cartões...</div>';
     
     try {
-        const snapshot = await db.collection('cartoes')
-            .where('tipo', '==', loteriaAtual)
-            .where('concurso', '==', concurso)
-            .get();
-        
+        const listaCartoes = await lerCartoesConcurso(loteria, concurso);
+        if (!selecaoAindaAtual(loteria, concurso, bolaoFiltro)) return;
+
         const filtrados = [];
-        snapshot.forEach(doc => {
-            const d = doc.data();
+        listaCartoes.forEach(d => {
             if (d && d.numeros) {
                 const bolao = d.bolao || 'Sem Bolão';
                 if (bolaoFiltro !== 'todos' && bolao !== bolaoFiltro) {
                     return;
                 }
                 filtrados.push({
-                    id: doc.id,
+                    id: d.id,
                     concurso: d.concurso,
                     bolao: bolao,
                     numeros: d.numeros,
@@ -1767,8 +1769,10 @@ async function carregarDados() {
     console.log('🔄 Carregando dados otimizado...');
     dadosCarregados = false;
     
-    showLoading('Carregando bolões...');
-    
+    _cacheCartoesConcurso.clear();
+    _cacheResultado.clear();
+    adiantarUltimoConcurso(loteriaAtual);
+
     try {
         // 1 leitura em vez de todos os cartões a cada visita; a leitura
         // completa só roda se o índice ainda não existir.
@@ -1827,65 +1831,10 @@ async function carregarDados() {
         window.concursosDisponiveis = concursosMap;
         window.boloesDisponiveis = boloesMap;
         
-        const ultimoConcursoAtual = ultimosConcursos[loteriaAtual];
-        if (ultimoConcursoAtual) {
-            const cartoesSnapshot = await db.collection('cartoes')
-                .where('tipo', '==', loteriaAtual)
-                .where('concurso', '==', ultimoConcursoAtual.toString())
-                .limit(50)
-                .get();
-            
-            cartoes = [];
-            cartoesSnapshot.forEach(doc => {
-                const d = doc.data();
-                if (d && d.numeros) {
-                    cartoes.push({
-                        id: doc.id,
-                        concurso: d.concurso,
-                        bolao: d.bolao || 'Sem Bolão',
-                        numeros: d.numeros,
-                        trevos: d.trevos || null,
-                        mesSorte: d.mesSorte || null,
-                        tipo: d.tipo,
-                        tipoParticipacao: d.tipoParticipacao || 'exclusivo'
-                    });
-                }
-            });
-        }
-        
-        try {
-            const resultadosPromises = [];
-            for (const [loteria, concurso] of Object.entries(ultimosConcursos)) {
-                // resultados_mega/_lotofacil/_quina são coleções legado — só
-                // lidas aqui, ninguém mais grava nelas. Não existe (nem faz
-                // sentido criar) uma "resultados_maismilionaria": sem regra
-                // no Firestore, a leitura cairia em permission-denied e
-                // rejeitaria o Promise.all inteiro à toa.
-                if (concurso && ['mega', 'lotofacil', 'quina'].includes(loteria)) {
-                    resultadosPromises.push(
-                        db.collection(`resultados_${loteria}`).doc(concurso.toString()).get()
-                    );
-                }
-            }
-            const resultadosDocs = await Promise.all(resultadosPromises);
-            
-            resultadosMega = {};
-            resultadosLotofacil = {};
-            resultadosQuina = {};
-            
-            resultadosDocs.forEach(doc => {
-                if (doc.exists) {
-                    const data = doc.data();
-                    const path = doc.ref.path;
-                    if (path.includes('resultados_mega')) resultadosMega[doc.id] = data.numeros;
-                    else if (path.includes('resultados_lotofacil')) resultadosLotofacil[doc.id] = data.numeros;
-                    else if (path.includes('resultados_quina')) resultadosQuina[doc.id] = data.numeros;
-                }
-            });
-        } catch (e) {
-            console.warn('Erro ao carregar resultados:', e);
-        }
-        
+        // resultado pedido junto com os cartões, sem esperar um pelo outro
+        if (concursosMap[loteriaAtual][0]) lerResultadoConferido(loteriaAtual, String(concursosMap[loteriaAtual][0]));
+        try { localStorage.setItem(_LS_ULTIMOS, JSON.stringify(ultimosConcursos)); } catch (e) { /* modo privado */ }
+
         const select = document.getElementById('concursoSelect');
         if (select) {
             const concursos = concursosMap[loteriaAtual] || [];
@@ -1924,6 +1873,13 @@ async function carregarDados() {
             await mostrarCartoes();
         }
         
+        // O que o visitante vê primeiro já está na tela; agora adianta os
+        // resultados mais recentes das outras loterias (1 leitura cada). Os
+        // cartões delas só são lidos ao tocar na loteria (cota do Firestore).
+        for (const lot of TODAS_LOTERIAS) {
+            if (lot !== loteriaAtual && ultimosConcursos[lot]) lerResultadoConferido(lot, String(ultimosConcursos[lot]));
+        }
+
         if ('requestIdleCallback' in window) {
             requestIdleCallback(() => {
                 carregarBolaoAtivo().catch(e => console.warn(e));
@@ -1939,8 +1895,8 @@ async function carregarDados() {
     } catch (error) {
         console.error('Erro ao carregar dados:', error);
         showToast('❌ Erro ao carregar dados. Recarregue a página.', 'error');
-    } finally {
-        setTimeout(() => hideLoading(), 500);
+        const areaResultado = document.getElementById('resultadosArea');
+        if (areaResultado) areaResultado.innerHTML = HTML_ERRO_RESULTADO;
     }
 }
 
@@ -1956,14 +1912,12 @@ async function atualizarSelectBoloesAsync() {
     }
     
     try {
-        const snapshot = await db.collection('cartoes')
-            .where('tipo', '==', loteriaAtual)
-            .where('concurso', '==', concurso)
-            .get();
-        
+        const loteria = loteriaAtual;
+        const listaCartoes = await lerCartoesConcurso(loteria, concurso);
+        if (!selecaoAindaAtual(loteria, concurso)) return;
+
         const boloesSet = new Set();
-        snapshot.forEach(doc => {
-            const d = doc.data();
+        listaCartoes.forEach(d => {
             if (d && d.bolao) {
                 boloesSet.add(d.bolao);
             }
@@ -2461,67 +2415,92 @@ async function carregarBolaoAtivo() {
 // (ver comentário acima de compartilharWhatsApp) — só o admin.html grava
 // em resultados_conferidos agora (conferirComoAdmin, admin.js).
 
-async function verificarResultadoConferido(loteria, concurso) {
-    try {
-        const docId = `${loteria}_${concurso}`;
-        const doc = await db.collection('resultados_conferidos').doc(docId).get();
-        
-        if (doc.exists && doc.data().conferido === true) {
-            console.log(`📋 Resultado do ${loteria} concurso ${concurso} já foi conferido anteriormente`);
-            return doc.data().numeros;
+// ========== LEITURAS ÚNICAS (v130) ==========
+// Achado real (03/12): ao abrir, o site lia os mesmos cartões 3 vezes e o
+// mesmo resultado 2-3 vezes, uma leitura esperando a outra, e mostrava
+// "Aguardando o resultado" antes de perguntar ao banco. Agora cada coisa é
+// lida 1 vez (quem pedir junto divide a mesma leitura) e em paralelo.
+const HTML_CARREGANDO_RESULTADO = '<div class="loading-skeleton">🔄 Carregando resultado...</div>';
+const HTML_AGUARDANDO_RESULTADO = '<div class="empty-state">⏳ Aguardando o resultado deste concurso</div>';
+const HTML_ERRO_RESULTADO = '<div class="empty-state">⚠️ Não foi possível carregar o resultado. Verifique a internet.<br><button onclick="location.reload()" style="margin-top:10px;width:auto;padding:8px 20px;">🔄 Tentar de novo</button></div>';
+const _LS_ULTIMOS = 'ultimosConcursosSite';
+const VALIDADE_LEITURA_MS = 60000;
+const _cacheCartoesConcurso = new Map();
+const _cacheResultado = new Map();
+
+// Guarda a promessa por até 60s; leitura que falhou (ou que `guardar`
+// recusar) sai do cache, pra próxima tentativa perguntar de novo ao banco.
+function _leituraUnica(cache, chave, ler, guardar = () => true) {
+    const atual = cache.get(chave);
+    if (atual && Date.now() - atual.em < VALIDADE_LEITURA_MS) return atual.promessa;
+    const item = { em: Date.now(), promessa: null };
+    const tirar = () => { if (cache.get(chave) === item) cache.delete(chave); };
+    item.promessa = ler().then(v => { if (!guardar(v)) tirar(); return v; }, e => { tirar(); throw e; });
+    cache.set(chave, item);
+    return item.promessa;
+}
+
+function lerCartoesConcurso(loteria, concurso) {
+    return _leituraUnica(_cacheCartoesConcurso, `${loteria}_${concurso}`, async () => {
+        const snapshot = await db.collection('cartoes')
+            .where('tipo', '==', loteria)
+            .where('concurso', '==', String(concurso))
+            .get();
+        // sem internet o Firestore devolve lista vazia em vez de erro
+        if (snapshot.empty && snapshot.metadata && snapshot.metadata.fromCache) throw new Error('sem conexão');
+        const lista = [];
+        snapshot.forEach(doc => lista.push({ ...doc.data(), id: doc.id }));
+        return lista;
+    });
+}
+
+// estado: 'conferido' | 'aguardando' (o banco respondeu que não há resultado
+// publicado) | 'erro' (não deu pra saber -- nunca tratar como aguardando).
+function lerResultadoConferido(loteria, concurso) {
+    return _leituraUnica(_cacheResultado, `${loteria}_${concurso}`, async () => {
+        try {
+            const doc = await db.collection('resultados_conferidos').doc(`${loteria}_${concurso}`).get();
+            if (doc.exists && doc.data().conferido === true) return { estado: 'conferido', dados: doc.data() };
+            return { estado: 'aguardando', dados: null };
+        } catch (error) {
+            // a regra nega a leitura de resultado inexistente ou não publicado
+            if (error && error.code === 'permission-denied') return { estado: 'aguardando', dados: null };
+            console.error('Erro ao ler resultado conferido:', error);
+            return { estado: 'erro', dados: null };
         }
-        return null;
-    } catch (error) {
-        console.error('Erro ao verificar resultado conferido:', error);
-        return null;
-    }
+    }, r => r.estado === 'conferido' || _bootEmAndamento);
 }
 
-// Busca só o campo 'trevos' de um resultado já conferido — função
-// separada (não mexe no retorno de verificarResultadoConferido, que
-// outras 9 chamadas no código tratam como array de números só) pra não
-// arriscar quebrar esses call sites. Só +Milionária tem trevos; pra
-// qualquer outra loteria nem tenta buscar.
-async function buscarTrevosConferidos(loteria, concurso) {
-    if (loteria !== 'maismilionaria') return null;
+// Durante a abertura o "aguardando" também é reaproveitado (evita reler 2x);
+// no máximo 60s; fora dela, cada consulta pergunta de novo ao banco.
+let _bootEmAndamento = false;
+
+// Começa a ler o último concurso que este aparelho conhece ENQUANTO o índice
+// carrega. Se já houver um mais novo, o normal segue e isto é só ignorado.
+function adiantarUltimoConcurso(loteria) {
     try {
-        const docId = `${loteria}_${concurso}`;
-        const doc = await db.collection('resultados_conferidos').doc(docId).get();
-        if (doc.exists && doc.data().conferido === true) {
-            return doc.data().trevos || null;
-        }
-        return null;
-    } catch (error) {
-        console.error('Erro ao buscar trevos conferidos:', error);
-        return null;
-    }
+        const concurso = (JSON.parse(localStorage.getItem(_LS_ULTIMOS) || '{}') || {})[loteria];
+        if (!concurso) return;
+        lerResultadoConferido(loteria, String(concurso));
+        lerCartoesConcurso(loteria, String(concurso)).catch(() => {});
+    } catch (e) { /* sem histórico: carrega normalmente */ }
 }
 
-// Mesmo padrão de buscarTrevosConferidos, pro Mês da Sorte (só Dia de Sorte).
-async function buscarMesSorteConferido(loteria, concurso) {
-    if (loteria !== 'diadesorte') return null;
-    try {
-        const doc = await db.collection('resultados_conferidos').doc(`${loteria}_${concurso}`).get();
-        if (doc.exists && doc.data().conferido === true) return doc.data().mesSorte || null;
-        return null;
-    } catch (error) {
-        console.error('Erro ao buscar Mês da Sorte conferido:', error);
-        return null;
-    }
+// Uma leitura lenta não pode pintar a tela depois que a pessoa já trocou.
+function selecaoAindaAtual(loteria, concurso, bolao) {
+    const sel = document.getElementById('concursoSelect'), selB = document.getElementById('bolaoSelect');
+    return loteria === loteriaAtual && (!sel || sel.value === String(concurso))
+        && (bolao === undefined || !selB || selB.value === bolao);
 }
 
-// Mesmo padrão, pro 2º sorteio (só Dupla Sena).
-async function buscarSegundoSorteioConferido(loteria, concurso) {
-    if (loteria !== 'duplasena') return null;
-    try {
-        const doc = await db.collection('resultados_conferidos').doc(`${loteria}_${concurso}`).get();
-        if (doc.exists && doc.data().conferido === true) return doc.data().numeros2 || null;
-        return null;
-    } catch (error) {
-        console.error('Erro ao buscar 2º sorteio conferido:', error);
-        return null;
-    }
+async function _campoConferido(loteria, concurso, campo) {
+    const r = await lerResultadoConferido(loteria, concurso);
+    return (r.dados && r.dados[campo]) || null;
 }
+async function verificarResultadoConferido(loteria, concurso) { return _campoConferido(loteria, concurso, 'numeros'); }
+async function buscarTrevosConferidos(loteria, concurso) { return loteria === 'maismilionaria' ? _campoConferido(loteria, concurso, 'trevos') : null; }
+async function buscarMesSorteConferido(loteria, concurso) { return loteria === 'diadesorte' ? _campoConferido(loteria, concurso, 'mesSorte') : null; }
+async function buscarSegundoSorteioConferido(loteria, concurso) { return loteria === 'duplasena' ? _campoConferido(loteria, concurso, 'numeros2') : null; }
 
 // ========== CARREGAR BOLÃO ABERTO (COM DESTAQUE) ==========
 // ========== CARREGAR BOLÃO ABERTO (COM DESTAQUE CORRIGIDO) ==========
@@ -2738,8 +2717,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     localStorage.setItem('visitCount', visitasAtuais.toString());
     setTimeout(() => tentarMostrarBannerInstalacaoProativo(), 3000);
 
-    await carregarConfiguracoes();
-    await carregarDados();
+    carregarConfiguracoes(); // PIX: não precisa segurar a abertura
+    _bootEmAndamento = true;
+    try { await carregarDados(); } finally { _bootEmAndamento = false; }
 
     // Se veio de "Meus Bolões" (botão "Ver Cartões"), sobrescreve os
     // padrões acima pra loteria/concurso/bolão certos.
