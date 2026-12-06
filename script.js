@@ -242,7 +242,7 @@ function mostrarBannerInstalacaoAndroid() {
     criarBannerInstalacao(`
         <div style="width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,#3b82f6,#10b981);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">🎲</div>
         <div style="flex:1;min-width:0;">
-            <strong style="display:block;color:white;font-size:13px;">Instale o Bolões Aleatórios</strong>
+            <strong style="display:block;color:white;font-size:13px;">Instale o Bolões Selecionados</strong>
             <span style="color:#94a3b8;font-size:11px;">Acesso rápido, sem abrir o navegador</span>
         </div>
         <div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0;">
@@ -265,7 +265,7 @@ function mostrarBannerInstalacaoIOS() {
     criarBannerInstalacao(`
         <div style="width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,#3b82f6,#10b981);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">🎲</div>
         <div style="flex:1;min-width:0;">
-            <strong style="display:block;color:white;font-size:13px;">Instale o Bolões Aleatórios</strong>
+            <strong style="display:block;color:white;font-size:13px;">Instale o Bolões Selecionados</strong>
             <span style="color:#94a3b8;font-size:11px;">Toque em <strong style="color:white;">⬆️ Compartilhar</strong> → "Adicionar à Tela de Início"</span>
         </div>
         <button id="btnFecharBannerIOS" style="border:none;border-radius:20px;font-size:11px;font-weight:700;padding:6px 12px;cursor:pointer;background:transparent;color:#94a3b8;flex-shrink:0;">✕</button>
@@ -309,9 +309,15 @@ async function carregarConfiguracoes() {
     await carregarPixGeral();
 }
 
+// Endereço do site a partir da própria página (vale no endereço antigo e no
+// boloesselecionados.github.io, sem link fixo nem encurtador de terceiros).
+function urlDoSite() {
+    return new URL('./', window.location.href).href;
+}
+
 function compartilharSite() {
-    const url = 'https://rebrand.ly/boloesaleatorios';
-    const mensagem = `🎲 *BOLÕES ALEATÓRIOS* 🎲\n\n🏆 Rumo ao Grande Prêmio!\n\nVenha participar e conferir os resultados dos nossos bolões!!!\n\n🔗 ${url}`;
+    const url = urlDoSite();
+    const mensagem = `🎲 *BOLÕES SELECIONADOS* 🎲\n\n🏆 Rumo ao Grande Prêmio!\n\nVenha participar e conferir os resultados dos nossos bolões!!!\n\n🔗 ${url}`;
     const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
     const whatsappUrl = isMobile ? `https://api.whatsapp.com/send?text=${encodeURIComponent(mensagem)}` : `https://web.whatsapp.com/send?text=${encodeURIComponent(mensagem)}`;
     window.open(whatsappUrl, '_blank');
@@ -2205,7 +2211,7 @@ function compartilharWhatsApp() {
         else msg += `💪 Vamos tentar novamente no próximo concurso.\n`;
     }
     
-    msg += `${linha}\n🔗 Acesse o resultado completo:\nhttps://rebrand.ly/boloesaleatorios`;
+    msg += `${linha}\n🔗 Acesse o resultado completo:\n${urlDoSite()}`;
     
     const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
     const whatsappUrl = isMobile ? `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}` : `https://web.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
@@ -2800,7 +2806,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     
     console.log('✅ Sistema carregado (versão otimizada)');
-    showToast('🎲 Sistema Bolões Aleatórios carregado!', 'success');
+    showToast('🎲 Sistema Bolões Selecionados carregado!', 'success');
 });
 
 // v109: cota pode ser fração (0,6 / 1,4) após cessão de parcelas.

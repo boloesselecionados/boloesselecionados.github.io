@@ -3,7 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
-    <title>Bolões Aleatórios</title>
+    <title>Bolões Selecionados</title>
+    <meta name="description" content="Bolões Selecionados — resultados, cartões e conferência dos nossos bolões de loteria.">
+    <meta property="og:title" content="Bolões Selecionados">
+    <meta property="og:site_name" content="Bolões Selecionados">
+    <meta property="og:description" content="Resultados, cartões e conferência dos nossos bolões de loteria.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://boloesselecionados.github.io/">
+    <meta property="og:image" content="https://boloesselecionados.github.io/icon.png">
 
     <!-- PWA Manifest -->
     <link rel="manifest" href="manifest.json">
@@ -11,9 +18,9 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="Bolões Aleatórios">
+    <meta name="apple-mobile-web-app-title" content="Bolões Selecionados">
 
-    <link rel="apple-touch-icon" href="/mega-sena-sistema/icon.png">
+    <link rel="apple-touch-icon" href="icon.png">
 
     <!-- CSS Externo -->
     <link rel="stylesheet" href="style.css">
@@ -197,7 +204,7 @@
 </head>
 <body>
     <div class="top-bar">
-        <div class="logo">🎲 Bolões Aleatórios<span class="version">v3.11</span></div>
+        <div class="logo">🎲 Bolões Selecionados<span class="version">v3.11</span></div>
     </div>
 
     <div class="hero">
@@ -327,7 +334,7 @@
     </div>
 
     <div class="footer">
-        <div>© 2026 Bolões Aleatórios - Versão 3.0</div>
+        <div>© 2026 Bolões Selecionados - Versão 3.0</div>
         <div style="font-size: 11px;">Desenvolvido por Elton Luis</div>
         <button id="btnInstalarApp" style="background: #0071e3; color: white; border: none; padding: 8px 18px; border-radius: 980px; font-size: 11px; font-weight: 700; margin-top: 8px; width: auto; cursor: pointer;">📱 SALVAR COMO APP</button>
     </div>
@@ -343,7 +350,7 @@
     <script>
         if ('serviceWorker' in navigator && window.location.hostname !== '127.0.0.1' && window.location.hostname !== 'localhost') {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/mega-sena-sistema/sw.js')
+                navigator.serviceWorker.register('sw.js')
                     .then(registration => console.log('✅ Service Worker registrado'))
                     .catch(error => console.log('❌ Service Worker falhou:', error));
             });

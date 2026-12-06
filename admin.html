@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes, viewport-fit=cover">
-    <title>Admin - Bolões Aleatórios</title>
+    <title>Admin - Bolões Selecionados</title>
     <link rel="manifest" href="manifest-admin.json">
     <meta name="theme-color" content="#0071e3">
     <meta name="mobile-web-app-capable" content="yes">
@@ -1478,7 +1478,7 @@
     <!-- TOP BAR -->
     <!-- ============================================ -->
     <div class="top-bar">
-        <div class="logo">🎲 BOLÕES ALEATÓRIOS<span class="version">Administração · v130</span></div>
+        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v131</span></div>
         <div class="stats">
             <div class="stat" id="bootProgress" style="display:none;">⏳ Carregando… 0%</div>
             <div class="stat" id="totalCartoes">📊 0 cartões</div>
@@ -2487,7 +2487,7 @@
     </div>
 
     <div class="footer">
-        <div>© 2026 Bolões Aleatórios - Versão 3.0</div>
+        <div>© 2026 Bolões Selecionados - Versão 3.0</div>
         <div style="font-size: 11px;">Desenvolvido por Elton Luis</div>
     </div>
 
@@ -2604,7 +2604,7 @@
     <script>
         if ('serviceWorker' in navigator && window.location.hostname !== '127.0.0.1' && window.location.hostname !== 'localhost') {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/mega-sena-sistema/sw.js')
+                navigator.serviceWorker.register('sw.js')
                     .then(() => console.log('✅ Service Worker registrado (admin)'))
                     .catch(error => console.log('❌ Service Worker falhou (admin):', error));
             });

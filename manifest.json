@@ -1,14 +1,14 @@
 {
-  "name": "Bolões Aleatórios",
+  "name": "Bolões Selecionados",
   "short_name": "Bolões",
   "description": "Sistema de bolões Lotéricos",
-  "start_url": "/mega-sena-sistema/",
+  "start_url": "./",
   "display": "standalone",
   "theme_color": "#3b82f6",
   "background_color": "#ffffff",
   "icons": [
     {
-      "src": "/mega-sena-sistema/icon.png",
+      "src": "icon.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

@@ -3990,7 +3990,7 @@ async function exportarCartoes() {
         : loteriaAdmin === 'maismilionaria' ? 'MaisMilionaria' : loteriaAdmin === 'diadesorte' ? 'DiaDeSorte'
         : loteriaAdmin === 'duplasena' ? 'DuplaSena' : 'Quina';
     XLSX.utils.book_append_sheet(wb, ws, `Cartoes_${nomeAba}`);
-    XLSX.writeFile(wb, `boloes_aleatorios_${loteriaAdmin}_${new Date().toISOString().slice(0,19).replace(/:/g, '-')}.xlsx`);
+    XLSX.writeFile(wb, `boloes_selecionados_${loteriaAdmin}_${new Date().toISOString().slice(0,19).replace(/:/g, '-')}.xlsx`);
     showToast(`📊 ${cartoesFiltrados.length} cartões exportados!`, 'success');
 }
 
@@ -4001,7 +4001,7 @@ async function exportarCartoes() {
 // GERAR LINKS DOS PARTICIPANTES
 // ============================================
 function gerarLinkParticipantes(bolaoId) {
-    const baseUrl = window.location.origin + '/mega-sena-sistema/participantes.html';
+    const baseUrl = new URL('participantes.html', window.location.href).href;
     return `${baseUrl}?bolao=${bolaoId}`;
 }
 
@@ -6230,8 +6230,8 @@ async function copiarHistoricoWhatsApp(id, nome, completo = false) {
         mensagem += `   ──────────────────\n`;
         mensagem += `   📊 *${historicoFiltrado.length} movimentações* (${rotuloResumo})\n\n`;
         mensagem += `${linha}\n`;
-        mensagem += `🔗 *Bolões Aleatórios*\n`;
-        mensagem += `https://rebrand.ly/boloesaleatorios`;
+        mensagem += `🔗 *Bolões Selecionados*\n`;
+        mensagem += new URL('./', window.location.href).href;
         
         try {
             await navigator.clipboard.writeText(mensagem);

@@ -1,14 +1,14 @@
 {
-  "name": "Admin - Bolões Aleatórios",
+  "name": "Admin - Bolões Selecionados",
   "short_name": "Admin Bolões",
   "description": "Painel administrativo do sistema de bolões",
-  "start_url": "/mega-sena-sistema/admin.html",
+  "start_url": "admin.html",
   "display": "standalone",
   "theme_color": "#3b82f6",
   "background_color": "#ffffff",
   "icons": [
     {
-      "src": "/mega-sena-sistema/icon.png",
+      "src": "icon.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

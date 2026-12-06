@@ -11459,7 +11459,7 @@ class BolaoApp:
         outer.pack(fill="both", expand=True, padx=20, pady=(16,6))
         sec = section(outer, "🌐 PUBLICAR BOLÃO NO SITE")
         sec.pack(fill="x")
-        tk.Label(sec, text="Site: https://eltonluisoc.github.io/mega-sena-sistema/",
+        tk.Label(sec, text="Site: https://boloesselecionados.github.io/",
                  bg=CORES["bg_section"], fg="#aad4f5",
                  font=("Arial",9,"italic")).pack(anchor="w", pady=(0,8))
         r1 = tk.Frame(sec, bg=CORES["bg_section"]); r1.pack(fill="x", pady=4)

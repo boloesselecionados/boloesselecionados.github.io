@@ -1,6 +1,8 @@
-// Service Worker para Bolões Aleatórios PWA
-const CACHE_NAME = 'boloes-aleatorios-v130';  // ← VERSÃO ATUALIZADA
-const BASE_PATH = '/mega-sena-sistema/';
+// Service Worker para Bolões Selecionados PWA
+const CACHE_NAME = 'boloes-aleatorios-v131';  // ← VERSÃO ATUALIZADA
+// Pasta onde o site está (funciona em /mega-sena-sistema/ e na raiz do
+// boloesselecionados.github.io, sem caminho fixo).
+const BASE_PATH = new URL('./', self.location).pathname;
 
 // Lista de arquivos locais para cache
 const urlsToCache = [
