@@ -226,6 +226,13 @@ function criarBannerInstalacao(conteudoHtml) {
         -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
     `;
     banner.innerHTML = conteudoHtml;
+    // v134: a regra global "button { width: 100% }" esticava o ✕ e espremia o
+    // texto (uma palavra por linha no iPhone). Botões do aviso: só o tamanho deles.
+    banner.querySelectorAll('button').forEach(b => {
+        b.style.width = 'auto';
+        b.style.flex = '0 0 auto';
+        b.style.whiteSpace = 'nowrap';
+    });
     document.body.appendChild(banner);
     return banner;
 }
@@ -240,7 +247,7 @@ function fecharBannerInstalacao(naoMostrarDeNovo) {
 
 function mostrarBannerInstalacaoAndroid() {
     criarBannerInstalacao(`
-        <div style="width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,#3b82f6,#10b981);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">🎲</div>
+        <img src="apple-touch-icon.png" alt="" width="46" height="46" style="width:46px;height:46px;border-radius:11px;flex:0 0 46px;display:block;">
         <div style="flex:1;min-width:0;">
             <strong style="display:block;color:white;font-size:13px;">Instale o Bolões Selecionados</strong>
             <span style="color:#94a3b8;font-size:11px;">Acesso rápido, sem abrir o navegador</span>
@@ -263,7 +270,7 @@ function mostrarBannerInstalacaoAndroid() {
 
 function mostrarBannerInstalacaoIOS() {
     criarBannerInstalacao(`
-        <div style="width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,#3b82f6,#10b981);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">🎲</div>
+        <img src="apple-touch-icon.png" alt="" width="46" height="46" style="width:46px;height:46px;border-radius:11px;flex:0 0 46px;display:block;">
         <div style="flex:1;min-width:0;">
             <strong style="display:block;color:white;font-size:13px;">Instale o Bolões Selecionados</strong>
             <span style="color:#94a3b8;font-size:11px;">Toque em <strong style="color:white;">⬆️ Compartilhar</strong> → "Adicionar à Tela de Início"</span>
