@@ -7796,6 +7796,20 @@ function _calcularCobrancas(hoje = new Date()) {
     return { itens, resumo };
 }
 
+// v133: achado real (Mega da Virada 2026, 10 de 10 parcelas pagas): a tela
+// dizia "Todos em dia (10 parcela(s) vencida(s))", que soa como 10 parcelas
+// ATRASADAS. "Vencida" aqui sempre foi "o dia de pagar já chegou" -- o texto
+// agora diz isso, e quando todas já venceram e ninguém deve, diz "quitado".
+function textoBolaoEmDia(devidas, total) {
+    if (total > 0 && devidas >= total) return `✅ Quitado: todos pagaram as ${total} parcelas`;
+    return `✅ Todos em dia: ${devidas}${total > 0 ? ` de ${total}` : ''} parcela(s) já venceram e foram pagas`;
+}
+
+function textoParcelasJaVenceram(devidas, total) {
+    if (total > 0 && devidas >= total) return `Todas as ${total} parcelas já venceram (não há mais parcelas por vencer)`;
+    return `${devidas} de ${total || '?'} parcela(s) já venceram até agora (a do mês atual ainda não)`;
+}
+
 // Visão geral (só informação, sem botões) + contador do menu.
 function atualizarResumoBoloesAtivos() {
     const { itens, resumo } = _calcularCobrancas();
@@ -7818,7 +7832,7 @@ function atualizarResumoBoloesAtivos() {
         if (r.antigo) atraso = '<span class="dash-bolao-aviso">Atrasos aparecem depois que o desktop v8.2 publicar este bolão</span>';
         else if (r.semData) atraso = '<span class="dash-bolao-aviso">⚠ Data de início inválida no desktop: corrija para calcular atrasos</span>';
         else if (!r.devidas) atraso = '✅ Nenhuma parcela vencida ainda';
-        else if (!r.atrasados) atraso = `✅ Todos em dia (${r.devidas} parcela(s) vencida(s))`;
+        else if (!r.atrasados) atraso = textoBolaoEmDia(r.devidas, b.parcelasTotal);
         else atraso = `⚠ <strong>${r.atrasados}</strong> em atraso · ${_brl(r.valor)}`;
         return `<div class="dash-bolao" data-bolao="${escapeHtml(b.id)}" role="button" tabindex="0" title="Ver todos os detalhes deste bolão">
             <div class="dash-bolao-titulo">${escapeHtml(b.titulo || b.id)}</div>
@@ -7918,7 +7932,7 @@ function _cobRenderizar() {
             <div style="min-width:0;">
                 <div class="insc-item-titulo">${escapeHtml(it.p.nome)}${envTxt}</div>
                 <div class="insc-item-det">${escapeHtml(it.bolao.titulo)} · ${_txtCotas(it.cotas)}${(it.p.cessoes || []).length ? ` · 🔀 ${escapeHtml(_txtCessoes(it.p))}` : ''}<br>
-                    Pagou ${it.pagas.toString().replace('.', ',')} de ${it.devidas} parcela(s) vencida(s) · em aberto <strong>${_brl(it.valor)}</strong>
+                    Pagou ${it.pagas.toString().replace('.', ',')} de ${it.devidas} parcela(s) que já venceram · em aberto <strong>${_brl(it.valor)}</strong>
                     ${it.ultimo ? `<br>Último pagamento: ${escapeHtml(it.ultimo)}` : ''}
                     ${it.pendente ? `<br>Inclui ${_brl(it.pendente)} lançado no site, aguardando o desktop` : ''}</div>
             </div>
@@ -8105,7 +8119,7 @@ function _detRenderizar() {
     if (r.semData) parcelasTxt = b.dataInicio === undefined
         ? 'Atrasos aparecem depois que o desktop publicar este bolão de novo'
         : '⚠ Data de início inválida no desktop: corrija para calcular atrasos';
-    else parcelasTxt = `${r.devidas} de ${b.parcelasTotal || '?'} parcela(s) vencida(s) até agora (o mês atual ainda está em aberto)`;
+    else parcelasTxt = textoParcelasJaVenceram(r.devidas, b.parcelasTotal);
 
     cont.innerHTML = `
         <div class="det-cabecalho">
@@ -8134,11 +8148,11 @@ function _detTextoSituacao(x) {
     if (x.quitado) return { chip: '<span class="insc-chip det-quitado">✅ Quitado</span>', det: '' };
     if (x.emAtraso) return {
         chip: '<span class="insc-chip recusado">⚠ Em atraso</span>',
-        det: `Pagou ${String(x.pagas).replace('.', ',')} de ${x.devidas} parcela(s) vencida(s) · em atraso <strong>${_brl(x.valor)}</strong>`
+        det: `Pagou ${String(x.pagas).replace('.', ',')} de ${x.devidas} parcela(s) que já venceram · em atraso <strong>${_brl(x.valor)}</strong>`
     };
     return {
         chip: '<span class="insc-chip importando">🟢 Em dia</span>',
-        det: x.devidas ? `Pagou ${String(x.pagas).replace('.', ',')} parcela(s) · ${x.devidas} vencida(s)` : ''
+        det: x.devidas ? `Pagou ${String(x.pagas).replace('.', ',')} de ${x.devidas} parcela(s) que já venceram` : ''
     };
 }
 
