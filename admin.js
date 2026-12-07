@@ -8043,8 +8043,7 @@ async function _cobAcao(acao, it) {
     if (!it) return;
     if (acao === 'pagar') {
         _inscPreSelecao = { bolaoId: it.bolao.id, idLocal: it.p.idLocal || null, telefone: _soDigitos(it.p.telefone) };
-        const item = document.querySelector('.sidebar-item[data-section="inscricoes"]');
-        if (item && typeof abrirItemMenu === 'function') abrirItemMenu(item);
+        if (typeof irPara === 'function') irPara('dinheiro', 'receber');
         return;
     }
     const msg = _cobMensagem(it);
@@ -8155,8 +8154,7 @@ async function abrirDetalhesBoloes(forcar = false) {
 let _detPreSelecao = null;
 function abrirDetalhesDoBolao(bolaoId) {
     _detPreSelecao = bolaoId;
-    const item = document.querySelector('.sidebar-item[data-section="boloes-grupo"][data-sub="detalhes"]');
-    if (item && typeof abrirItemMenu === 'function') abrirItemMenu(item);
+    if (typeof irPara === 'function') irPara('boloes', 'situacao');
 }
 
 function _detBolaoAtual() {

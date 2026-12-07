@@ -239,6 +239,24 @@
             stroke-linejoin: round;
         }
 
+        /* v136: sub-abas do item do menu */
+        .abas-topo { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
+        .abas-topo .aba-topo { width: auto; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
+            min-height: 44px; padding: 9px 16px; border: 1px solid var(--cor-borda); border-radius: var(--raio-pill);
+            background: var(--cor-superficie); color: var(--cor-texto); font: inherit; font-size: 14px; font-weight: 600;
+            cursor: pointer; white-space: nowrap; touch-action: manipulation; }
+        .abas-topo .aba-topo.ativa { background: var(--cor-primaria); border-color: var(--cor-primaria); color: #fff; }
+        .abas-topo .aba-topo .menu-badge { margin-left: 2px; }
+        .atencao-inicio { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
+        .atencao-inicio:empty { display: none; }
+        .atencao-inicio .atencao-titulo { font-size: 13px; font-weight: 700; color: var(--cor-texto-sec); text-transform: uppercase; letter-spacing: .05em; }
+        .atencao-inicio .atencao-item { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 10px 14px;
+            border: 1px solid var(--cor-borda); border-left: 4px solid var(--cor-aviso); border-radius: var(--raio); background: var(--cor-superficie);
+            color: var(--cor-texto); font: inherit; font-size: 14px; text-align: left; cursor: pointer; touch-action: manipulation; }
+        .atencao-inicio .atencao-item .atencao-ir { margin-left: auto; color: var(--cor-primaria); font-weight: 700; white-space: nowrap; }
+        .atencao-inicio .atencao-ok { padding: 10px 14px; border: 1px solid var(--cor-borda); border-left: 4px solid var(--cor-sucesso, #22c55e);
+            border-radius: var(--raio); background: var(--cor-superficie); font-size: 14px; color: var(--cor-texto-sec); }
+
         /* O menu já abre cada função direto; a fileira interna repetia os mesmos botões. */
         .subsecao-seletor {
             display: none !important;
@@ -1314,6 +1332,9 @@
             .menu-grupo {
                 display: none;
             }
+            .abas-topo { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -2px 12px; padding: 0 2px 2px; }
+            .abas-topo::-webkit-scrollbar { display: none; }
+            .abas-topo .aba-topo { font-size: 13px; padding: 9px 13px; }
             .sidebar-item {
                 flex: 0 0 auto;
                 width: auto;
@@ -1518,7 +1539,7 @@
     <!-- TOP BAR -->
     <!-- ============================================ -->
     <div class="top-bar">
-        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v135</span></div>
+        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v136</span></div>
         <div class="stats">
             <div class="stat" id="bootProgress" style="display:none;">⏳ Carregando… 0%</div>
             <div class="stat" id="totalCartoes">📊 0 cartões</div>
@@ -1555,66 +1576,35 @@
         <!-- ============================================ -->
         <!-- MENU LATERAL -->
         <!-- ============================================ -->
+        <!-- v136: menu definitivo (avaliado por 20 agentes, opção A escolhida
+             pelo usuário em 07/12/2026). 6 itens; as sub-abas de cada um
+             ficam em #abasTopo. Só a navegação mudou: as <section>, os
+             data-grupo/data-sub e toda a lógica de cada tela são os mesmos.
+             Destinos em DESTINOS_MENU (script no fim da página). -->
         <nav class="sidebar" id="sidebar" aria-label="Menu principal">
-            <button type="button" class="sidebar-item active" data-section="dashboard" aria-current="page">
+            <button type="button" class="sidebar-item active" data-topo="inicio" aria-current="page">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
-                Visão geral
+                Início
             </button>
-
-            <div class="menu-grupo">Uso diário</div>
-            <button type="button" class="sidebar-item destaque" data-section="financeiro-grupo" data-grupo="financeiro" data-sub="reservas">
+            <button type="button" class="sidebar-item" data-topo="dinheiro">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v10a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1V10a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z"/><circle cx="17" cy="14" r="1"/></svg>
-                Reservas
+                Dinheiro <span id="badgeDinheiro" class="menu-badge" style="display:none;"></span>
             </button>
-            <button type="button" class="sidebar-item destaque" data-section="inscricoes">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M16 11h6"/></svg>
-                Inscrições <span id="badgeInscricoes" class="menu-badge" style="display:none;"></span>
-            </button>
-            <button type="button" class="sidebar-item" data-section="cobrancas">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v4M12 14h.01"/></svg>
-                Cobranças <span id="badgeCobrancas" class="menu-badge" style="display:none;"></span>
-            </button>
-            <button type="button" class="sidebar-item destaque" data-section="cartoes" data-grupo="cartoes" data-sub="importar">
+            <button type="button" class="sidebar-item" data-topo="cartoes">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>
-                Importar PDF
+                Cartões
             </button>
-            <button type="button" class="sidebar-item" data-section="conferencia">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>
-                Conferência
+            <button type="button" class="sidebar-item" data-topo="resultados">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v6a5 5 0 0 1-10 0z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/></svg>
+                Resultados
             </button>
-
-            <div class="menu-grupo">Cartões</div>
-            <button type="button" class="sidebar-item" data-section="cartoes" data-grupo="cartoes" data-sub="lista">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
-                Lista de cartões
-            </button>
-            <button type="button" class="sidebar-item" data-section="cartoes" data-grupo="cartoes" data-sub="cadastro">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 8v8M8 12h8"/></svg>
-                Cadastrar cartão
-            </button>
-
-            <div class="menu-grupo">Bolões</div>
-            <button type="button" class="sidebar-item" data-section="boloes-grupo" data-grupo="boloes" data-sub="detalhes">
+            <button type="button" class="sidebar-item" data-topo="boloes">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                 Bolões
             </button>
-            <button type="button" class="sidebar-item" data-section="financeiro-grupo" data-grupo="financeiro" data-sub="pagamentos">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
-                Pagamentos
-            </button>
-            <button type="button" class="sidebar-item" data-section="boloes-grupo" data-grupo="boloes" data-sub="premiacoes">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v6a5 5 0 0 1-10 0z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/></svg>
-                Premiações
-            </button>
-
-            <div class="menu-grupo">Sistema</div>
-            <button type="button" class="sidebar-item" data-section="mais-grupo" data-grupo="mais" data-sub="otimizador">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
-                Otimizador de cotas
-            </button>
-            <button type="button" class="sidebar-item" data-section="mais-grupo" data-grupo="mais" data-sub="config">
+            <button type="button" class="sidebar-item" data-topo="ajustes">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
-                Configurações
+                Ajustes
             </button>
         </nav>
 
@@ -1623,12 +1613,33 @@
         <!-- ============================================ -->
         <main class="main-content">
 
+            <!-- v136: sub-abas do item escolhido no menu. Os contadores
+                 badgeInscricoes/badgeCobrancas moram aqui (mesmos ids). -->
+            <div class="abas-topo" id="abasTopo" role="tablist" aria-label="Seções" style="display:none;">
+                <button type="button" class="aba-topo" data-topo="dinheiro" data-aba="reservas">💵 Reservas</button>
+                <button type="button" class="aba-topo" data-topo="dinheiro" data-aba="receber">➕ Receber <span id="badgeInscricoes" class="menu-badge" style="display:none;"></span></button>
+                <button type="button" class="aba-topo" data-topo="dinheiro" data-aba="atrasados">⏰ Atrasados <span id="badgeCobrancas" class="menu-badge" style="display:none;"></span></button>
+                <button type="button" class="aba-topo" data-topo="dinheiro" data-aba="porbolao">📋 Por bolão</button>
+                <button type="button" class="aba-topo" data-topo="cartoes" data-aba="importar">📄 Importar PDF</button>
+                <button type="button" class="aba-topo" data-topo="cartoes" data-aba="cadastro">✍️ Cadastrar</button>
+                <button type="button" class="aba-topo" data-topo="cartoes" data-aba="lista">📋 Lista</button>
+                <button type="button" class="aba-topo" data-topo="resultados" data-aba="conferir">✅ Conferir</button>
+                <button type="button" class="aba-topo" data-topo="resultados" data-aba="premiacoes">🏆 Premiações</button>
+                <button type="button" class="aba-topo" data-topo="boloes" data-aba="situacao">📊 Situação</button>
+                <button type="button" class="aba-topo" data-topo="boloes" data-aba="site">🌐 Site público</button>
+                <button type="button" class="aba-topo" data-topo="boloes" data-aba="otimizador">🎯 Otimizador</button>
+            </div>
+
             <!-- ============================================ -->
 <!-- SEÇÃO: DASHBOARD -->
 <!-- ============================================ -->
 <section id="section-dashboard" class="section active">
     <div class="card" style="border: none; box-shadow: none; background: transparent; padding: 0;">
-        <div style="font-weight: 800; font-size: 22px; letter-spacing: -0.01em; margin-bottom: 18px; color: var(--cor-texto);">📊 Dashboard</div>
+        <div style="font-weight: 800; font-size: 22px; letter-spacing: -0.01em; margin-bottom: 18px; color: var(--cor-texto);">🏠 Início</div>
+
+        <!-- v136: pendências com atalho (calculadas dos mesmos contadores
+             do menu; nenhuma leitura nova no Firestore). -->
+        <div id="atencaoInicio" class="atencao-inicio"></div>
 
         <div style="display:flex; align-items:center; gap:8px; background: var(--cor-fundo); border:1px solid var(--cor-borda); border-radius: var(--raio); padding:10px 14px; margin-bottom:18px; font-size:12px; color: var(--cor-texto-sec);">
             🔒 <span><strong style="color: var(--cor-texto);">Dados confidenciais</strong> — informações financeiras e de participantes protegidas, com acesso restrito a este painel.</span>
@@ -2590,42 +2601,119 @@
     <script src="app-check-config.js"></script>
     <script src="admin.js"></script>
 
-    <!-- Navegação por menu lateral -->
+    <!-- Navegação (v136): menu de 6 itens + sub-abas -->
     <script>
-        function abrirItemMenu(item) {
+        // Cada sub-aba aponta para uma tela que já existia (mesmas section,
+        // data-grupo e data-sub). "ao" = o que a tela precisava ao abrir.
+        const DESTINOS_MENU = {
+            'inicio/inicio':         { section: 'dashboard' },
+            'dinheiro/reservas':     { section: 'financeiro-grupo', grupo: 'financeiro', sub: 'reservas' },
+            'dinheiro/receber':      { section: 'inscricoes', ao: () => typeof abrirInscricoes === 'function' && abrirInscricoes() },
+            'dinheiro/atrasados':    { section: 'cobrancas', ao: () => typeof abrirCobrancas === 'function' && abrirCobrancas() },
+            'dinheiro/porbolao':     { section: 'financeiro-grupo', grupo: 'financeiro', sub: 'pagamentos' },
+            'cartoes/importar':      { section: 'cartoes', grupo: 'cartoes', sub: 'importar' },
+            'cartoes/cadastro':      { section: 'cartoes', grupo: 'cartoes', sub: 'cadastro' },
+            'cartoes/lista':         { section: 'cartoes', grupo: 'cartoes', sub: 'lista' },
+            // Conferência depende do array `cartoes` + 1 leitura por loteria:
+            // reforça ao abrir para nunca mostrar algo velho.
+            'resultados/conferir':   { section: 'conferencia', ao: () => typeof atualizarPainelConferencia === 'function' && atualizarPainelConferencia() },
+            'resultados/premiacoes': { section: 'boloes-grupo', grupo: 'boloes', sub: 'premiacoes' },
+            'boloes/situacao':       { section: 'boloes-grupo', grupo: 'boloes', sub: 'detalhes' },
+            'boloes/site':           { section: 'boloes-grupo', grupo: 'boloes', sub: 'gestao' },
+            'boloes/otimizador':     { section: 'mais-grupo', grupo: 'mais', sub: 'otimizador' },
+            'ajustes/config':        { section: 'mais-grupo', grupo: 'mais', sub: 'config' },
+        };
+        const ABA_PADRAO_MENU = { inicio: 'inicio', dinheiro: 'reservas', cartoes: 'importar', resultados: 'conferir', boloes: 'situacao', ajustes: 'config' };
+
+        // Abre um item do menu. Sem `aba`, volta à última sub-aba usada
+        // naquele item (fica guardada no aparelho).
+        function irPara(topo, aba) {
+            if (!aba) {
+                try { aba = localStorage.getItem('adminAba:' + topo); } catch (e) { /* modo privado */ }
+                if (!DESTINOS_MENU[topo + '/' + aba]) aba = ABA_PADRAO_MENU[topo];
+            }
+            const destino = DESTINOS_MENU[topo + '/' + aba];
+            if (!destino) return;
+            try { localStorage.setItem('adminAba:' + topo, aba); } catch (e) { /* modo privado */ }
+
+            let itemAtivo = null;
             document.querySelectorAll('.sidebar-item').forEach(i => {
-                i.classList.toggle('active', i === item);
-                if (i === item) i.setAttribute('aria-current', 'page');
+                const ativo = i.dataset.topo === topo;
+                i.classList.toggle('active', ativo);
+                if (ativo) { i.setAttribute('aria-current', 'page'); itemAtivo = i; }
                 else i.removeAttribute('aria-current');
             });
+            const abas = document.querySelectorAll('#abasTopo .aba-topo');
+            let visiveis = 0;
+            abas.forEach(b => {
+                const doItem = b.dataset.topo === topo;
+                b.style.display = doItem ? '' : 'none';
+                if (doItem) visiveis++;
+                const ativa = doItem && b.dataset.aba === aba;
+                b.classList.toggle('ativa', ativa);
+                b.setAttribute('aria-selected', ativa ? 'true' : 'false');
+            });
+            document.getElementById('abasTopo').style.display = visiveis > 1 ? '' : 'none';
 
-            const sectionId = item.dataset.section;
-            if (item.dataset.grupo) mostrarSubsecao(item.dataset.grupo, item.dataset.sub);
+            if (destino.grupo) mostrarSubsecao(destino.grupo, destino.sub);
             document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
-            const target = document.getElementById('section-' + sectionId);
-            if (target) target.classList.add('active');
+            const alvo = document.getElementById('section-' + destino.section);
+            if (alvo) alvo.classList.add('active');
+            if (destino.ao) destino.ao();
 
-            // Conferência (03/11) depende do array `cartoes` + 1 leitura
-            // por loteria no Firestore — já é atualizada ao carregar os
-            // dados, mas reforça aqui pra nunca mostrar algo velho se o
-            // admin ficou um tempo parado antes de abrir esta aba.
-            if (sectionId === 'conferencia' && typeof atualizarPainelConferencia === 'function') {
-                atualizarPainelConferencia();
-            }
-            if (sectionId === 'inscricoes' && typeof abrirInscricoes === 'function') {
-                abrirInscricoes();
-            }
-            if (sectionId === 'cobrancas' && typeof abrirCobrancas === 'function') {
-                abrirCobrancas();
-            }
-
-            item.scrollIntoView({ block: 'nearest', inline: 'center' });
+            if (itemAtivo) itemAtivo.scrollIntoView({ block: 'nearest', inline: 'center' });
+            const abaAtiva = document.querySelector('#abasTopo .aba-topo.ativa');
+            if (abaAtiva) abaAtiva.scrollIntoView({ block: 'nearest', inline: 'center' });
             window.scrollTo({ top: 0 });
         }
 
         document.querySelectorAll('.sidebar-item').forEach(item => {
-            item.addEventListener('click', () => abrirItemMenu(item));
+            item.addEventListener('click', () => irPara(item.dataset.topo));
         });
+        document.querySelectorAll('#abasTopo .aba-topo').forEach(b => {
+            b.addEventListener('click', () => irPara(b.dataset.topo, b.dataset.aba));
+        });
+
+        // Contador do item "Dinheiro" (soma dos contadores das sub-abas) e
+        // quadro "Precisa de atenção" do Início. Só observa os contadores e
+        // o aviso de saldo baixo que já existiam: nenhuma conta nova.
+        function _numeroDoBadge(id) {
+            const el = document.getElementById(id);
+            if (!el || el.style.display === 'none') return 0;
+            return parseInt(el.textContent, 10) || 0;
+        }
+        function atualizarResumoMenu() {
+            const atrasados = _numeroDoBadge('badgeCobrancas');
+            const aguardando = _numeroDoBadge('badgeInscricoes');
+            const total = atrasados + aguardando;
+            const bd = document.getElementById('badgeDinheiro');
+            if (bd) {
+                bd.textContent = total;
+                bd.style.display = total ? '' : 'none';
+                bd.title = `${atrasados} em atraso · ${aguardando} aguardando o desktop`;
+            }
+            const box = document.getElementById('atencaoInicio');
+            if (!box) return;
+            const banner = document.getElementById('bannerAlertasSaldoBaixo');
+            const saldoBaixo = banner && banner.style.display !== 'none' && banner.textContent.trim() !== '';
+            const itens = [];
+            if (atrasados) itens.push(['⏰', `${atrasados} participante(s) com parcela em atraso`, 'dinheiro', 'atrasados']);
+            if (saldoBaixo) itens.push(['⚠️', 'Alerta de saldo baixo nas reservas', 'dinheiro', 'reservas']);
+            if (aguardando) itens.push(['📨', `${aguardando} lançamento(s) aguardando o desktop`, 'dinheiro', 'receber']);
+            box.innerHTML = '<div class="atencao-titulo">Precisa de atenção</div>' + (itens.length
+                ? itens.map(([ic, txt, t, a]) => `<button type="button" class="atencao-item" onclick="irPara('${t}','${a}')"><span>${ic}</span><span>${txt}</span><span class="atencao-ir">Abrir ›</span></button>`).join('')
+                : '<div class="atencao-ok">✅ Nada pendente agora</div>');
+        }
+        (function observarContadores() {
+            const obs = new MutationObserver(atualizarResumoMenu);
+            ['badgeCobrancas', 'badgeInscricoes', 'bannerAlertasSaldoBaixo'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) obs.observe(el, { attributes: true, attributeFilter: ['style'], childList: true, characterData: true, subtree: true });
+            });
+            atualizarResumoMenu();
+        })();
+
+        irPara('inicio');
 
         document.getElementById('ultimaAtualizacao').textContent = new Date().toLocaleString('pt-BR');
     </script>
