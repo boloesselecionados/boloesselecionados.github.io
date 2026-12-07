@@ -3166,7 +3166,8 @@ async function carregarBoloesParaGerenciar() {
                          com tamanho/estilo próprios divergindo do resto do
                          painel. -->
                     <div style="display: flex; gap: 8px; justify-content: flex-end;">
-                        <button class="btn-link-participantes btn btn-primary btn-sm" data-id="${bolao.id}" data-titulo="${escapeHtml(bolao.titulo)}">📋 Link</button>
+                        <button type="button" class="btn btn-success btn-sm" data-id="${escapeHtml(bolao.id)}" onclick="copiarLinkCartoesBolao(this.dataset.id)">🔗 Link dos cartões</button>
+                        <button class="btn-link-participantes btn btn-primary btn-sm" data-id="${bolao.id}" data-titulo="${escapeHtml(bolao.titulo)}">📋 Link participantes</button>
                         <button class="btn-excluir-bolao btn btn-danger btn-sm" data-id="${bolao.id}" data-titulo="${escapeHtml(bolao.titulo)}">🗑️ Excluir</button>
                     </div>
                 </div>
@@ -8216,6 +8217,7 @@ function _detRenderizar() {
             <div>📆 ${parcelasTxt}</div>
             <div>💵 Falta receber até o fim do bolão: <strong>${_brl(r.aberto)}</strong> · ✅ ${r.quitados} quitado(s)</div>
             <div>🎫 ${cartoesBolao.length ? `${cartoesBolao.length} cartão(ões) cadastrado(s) · concurso(s) ${concursos.slice(0, 6).join(', ')}${concursos.length > 6 ? '…' : ''}` : 'Nenhum cartão cadastrado no site para este bolão'}</div>
+            ${cartoesBolao.length ? `<div><button type="button" class="btn btn-primary btn-sm det-link-cartoes" data-id="${escapeHtml(b.id)}" onclick="copiarLinkCartoesBolao(this.dataset.id)">🔗 Copiar link dos cartões</button></div>` : ''}
             ${pendSite.length ? `<div class="det-aviso">⏳ Aguardando o desktop: ${[
                 pendInsc.length ? `${pendInsc.length} inscrição(ões) feita(s) no site (${pendInsc.map(x => escapeHtml(x.nome || '')).join(', ')}), que ainda não aparecem na lista` : '',
                 pendPag.length ? `${pendPag.length} pagamento(s) lançado(s) no site, que já contam nos valores` : ''
@@ -8359,6 +8361,44 @@ function _inscAplicarPreSelecao() {
 // ============================================
 
 // Nome de bolão sem espaço sobrando ("Aleatório" e "Aleatório " são o mesmo).
+// v137: link direto para os cartões de um bolão no site público. Pedido do
+// usuário: quem clica já cai no concurso e no bolão certos, sem escolher
+// nada (o site lê ?loteria=&concurso=&bolao= em aplicarSelecaoDaUrl).
+// Mesma regra da tela Situação: o cartão é do bolão quando c.bolao é
+// igual ao título. Leva ao concurso MAIS RECENTE do bolão, na loteria dele.
+// O nome vai exatamente como está nos cartões, que é o mesmo nome que o
+// índice público (montarIndiceCartoes) usa nas opções do site.
+function linkCartoesDoBolao(b) {
+    if (!b || !b.titulo) return null;
+    let doBolao = cartoes.filter(c => (c.bolao || '') === b.titulo && c.concurso && c.tipo);
+    if (b.loteria) {
+        const mesmaLoteria = doBolao.filter(c => c.tipo === b.loteria);
+        if (mesmaLoteria.length) doBolao = mesmaLoteria;
+    }
+    if (!doBolao.length) return null;
+    const ultimo = doBolao.reduce((m, c) => (parseInt(c.concurso, 10) > parseInt(m.concurso, 10) ? c : m));
+    const base = new URL('./', window.location.href).href;
+    const url = `${base}?loteria=${encodeURIComponent(ultimo.tipo)}&concurso=${encodeURIComponent(String(ultimo.concurso))}&bolao=${encodeURIComponent(ultimo.bolao)}`;
+    return { url, concurso: String(ultimo.concurso), loteria: ultimo.tipo };
+}
+
+async function copiarLinkCartoesBolao(bolaoId) {
+    const b = (boloes || []).find(x => x.id === bolaoId);
+    const link = linkCartoesDoBolao(b);
+    if (!link) {
+        showToast('⚠️ Este bolão ainda não tem cartões cadastrados no site', 'warning');
+        return;
+    }
+    const rotulo = `${ROTULO_LOTERIA[link.loteria] || link.loteria} · concurso ${link.concurso}`;
+    try {
+        await navigator.clipboard.writeText(link.url);
+        showToast(`🔗 Link copiado (${rotulo}). Cole no WhatsApp`, 'success');
+    } catch (error) {
+        console.error('Erro ao copiar:', error);
+        prompt(`Copie o link dos cartões (${rotulo}):`, link.url);
+    }
+}
+
 function _nomeBolao(s) { return String(s || 'Sem Bolão').trim().replace(/\s+/g, ' ') || 'Sem Bolão'; }
 
 // Mesma chave da importação/duplicados: números + trevos + mês.
