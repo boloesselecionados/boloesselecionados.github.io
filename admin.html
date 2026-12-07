@@ -1461,27 +1461,64 @@
     .busca-cartoes #btnLimparBuscaCartoes { flex: 0 0 48px !important; width: 48px !important; min-width: 48px !important; max-width: 48px !important; padding: 0 !important; }
     .busca-cartoes-info { font-size: 12px; color: #0071e3; font-weight: 600; min-height: 16px; margin-bottom: 8px; }
     .numero-cartao-badge.numero-buscado { background: #fde047 !important; color: #713f12 !important; box-shadow: 0 0 0 2px #ca8a04; }
-    /* v125: carregamento no meio da tela */
-    #bootPainel { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: center; justify-content: center;
-        background: rgba(15, 23, 42, 0.45); pointer-events: none; transition: opacity .5s ease; padding: 20px; }
-    #bootPainel.boot-fim { opacity: 0; }
-    #bootPainel .boot-card { pointer-events: auto; position: relative; background: #fff; border-radius: 20px; padding: 24px 28px;
-        width: min(340px, 100%); text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,.3); }
-    #bootPainel .boot-titulo { font-size: 15px; font-weight: 700; color: #334155; }
-    #bootPainel .boot-pct { font-size: 52px; font-weight: 800; color: #0071e3; line-height: 1.15; margin: 6px 0 10px; font-variant-numeric: tabular-nums; }
-    #bootPainel .boot-trilho { height: 10px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
-    #bootPainel .boot-barra { height: 100%; width: 0; background: linear-gradient(90deg, #0071e3, #22c55e); border-radius: 99px; transition: width .3s ease; }
-    #bootPainel .boot-falta { font-size: 13px; color: #64748b; margin-top: 10px; min-height: 18px; }
-    #bootPainel .boot-fechar { position: absolute; top: 8px; right: 10px; background: none; border: none; font-size: 18px; color: #94a3b8; cursor: pointer; }
+    /* v135: tela de carregamento que cobre tudo até os dados chegarem */
+    #telaCarregando { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; height: 100dvh; box-sizing: border-box; z-index: 10000; display: flex; align-items: center; justify-content: center;
+        padding: 20px; background: linear-gradient(160deg, #0f172a 0%, #1e3a8a 100%); transition: opacity .35s ease; }
+    #telaCarregando.tc-saindo { opacity: 0; pointer-events: none; }
+    #telaCarregando .tc-caixa { box-sizing: border-box; width: min(360px, 100%); background: #fff; border-radius: 22px; padding: 26px 22px 22px;
+        text-align: center; box-shadow: 0 24px 60px rgba(0,0,0,.35); }
+    #telaCarregando .tc-logo { width: 72px; height: 72px; border-radius: 16px; display: block; margin: 0 auto 10px; }
+    #telaCarregando .tc-titulo { font-weight: 800; font-size: 16px; color: #0f172a; }
+    #telaCarregando .tc-status { font-size: 14px; color: #475569; margin: 6px 0 4px; min-height: 20px; line-height: 1.35; }
+    #telaCarregando .tc-pct { font-size: 40px; font-weight: 800; color: #1d4ed8; line-height: 1.15; font-variant-numeric: tabular-nums; }
+    #telaCarregando .tc-pct:empty { display: none; }
+    #telaCarregando .tc-trilho { height: 8px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin: 8px 0 14px; }
+    #telaCarregando .tc-barra { height: 100%; width: 0; background: linear-gradient(90deg, #1d4ed8, #22c55e); border-radius: 99px; transition: width .3s ease; }
+    #telaCarregando[data-estado="conectando"] .tc-barra { width: 35%; animation: tcVai 1.2s ease-in-out infinite; }
+    @keyframes tcVai { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+    #telaCarregando .tc-lista { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 7px 12px; text-align: left; font-size: 13px; }
+    #telaCarregando .tc-lista:empty { display: none; }
+    #telaCarregando .tc-lista li { display: flex; align-items: center; gap: 7px; color: #64748b; }
+    #telaCarregando .tc-lista li.tc-ok { color: #166534; }
+    #telaCarregando .tc-lista li.tc-erro { color: #b91c1c; font-weight: 700; }
+    #telaCarregando .tc-gira { flex: 0 0 13px; width: 13px; height: 13px; border: 2px solid #cbd5e1; border-top-color: #1d4ed8; border-radius: 50%; animation: spin .8s linear infinite; }
+    #telaCarregando .tc-acoes { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+    #telaCarregando .tc-acoes:empty { display: none; }
+    #telaCarregando .tc-acoes button { width: 100%; padding: 13px; border: none; border-radius: 12px; font-weight: 700; font-size: 15px; cursor: pointer; background: #1d4ed8; color: #fff; }
+    #telaCarregando .tc-acoes button.tc-sec { background: #e2e8f0; color: #334155; }
 </style>
 </head>
 <body>
+
+    <!-- v135: tela de carregamento. Aparece antes de tudo e só some quando
+         as informações chegaram (ver iniciarCarregamentoAdmin em admin.js). -->
+    <div id="telaCarregando" data-estado="conectando" role="status" aria-live="polite">
+        <div class="tc-caixa">
+            <img src="icon-admin.png" alt="" class="tc-logo" width="72" height="72">
+            <div class="tc-titulo">Bolões Selecionados · Admin</div>
+            <div class="tc-status" id="tcStatus">Conectando…</div>
+            <div class="tc-pct" id="tcPct"></div>
+            <div class="tc-trilho"><div class="tc-barra" id="tcBarra"></div></div>
+            <ul class="tc-lista" id="tcLista"></ul>
+            <div class="tc-acoes" id="tcAcoes"></div>
+        </div>
+    </div>
+    <script>
+        // Rede de segurança: se nem a conexão respondeu em 20 s (sem
+        // internet, Firebase fora do ar), oferece recarregar.
+        setTimeout(function () {
+            var t = document.getElementById('telaCarregando');
+            if (!t || t.style.display === 'none' || t.dataset.estado !== 'conectando') return;
+            document.getElementById('tcStatus').textContent = '⚠️ Não consegui conectar. Verifique a internet.';
+            document.getElementById('tcAcoes').innerHTML = '<button type="button" onclick="location.reload()">🔄 Tentar de novo</button>';
+        }, 20000);
+    </script>
 
     <!-- ============================================ -->
     <!-- TOP BAR -->
     <!-- ============================================ -->
     <div class="top-bar">
-        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v134</span></div>
+        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v135</span></div>
         <div class="stats">
             <div class="stat" id="bootProgress" style="display:none;">⏳ Carregando… 0%</div>
             <div class="stat" id="totalCartoes">📊 0 cartões</div>

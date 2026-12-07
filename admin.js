@@ -365,84 +365,161 @@ function hideLoading() {
 // serializado) — ele não espera uma terminar pra começar a próxima, só
 // conta quantas das chamadas já voltaram. Nenhuma requisição nova,
 // nenhuma espera extra: só visibilidade do que já estava acontecendo.
-const BOOT_TOTAL_CARREGAMENTOS = 9;
-let _bootConcluidos = 0;
-// v125: painel no MEIO da tela (pedido do usuário: o "Carregando… N%" do
-// topo era pequeno e ficava coberto no iPhone). Mostra o % grande e o que
-// ainda falta. Só aparece depois do login (não cobre a tela de senha).
-const ROTULOS_BOOT = {
-    carregarPixConfig: 'PIX', carregarDadosAdmin: 'Cartões', carregarBoloesParaGerenciar: 'Bolões',
-    carregarBoloesSelectParticipantes: 'Participantes', carregarParticipantesSelectFinanceiro: 'Financeiro',
-    carregarReservas: 'Reservas', carregarBoloesSelectPremiacoes: 'Premiações',
-    carregarPremiacoesPendentes: 'Prêmios pendentes', carregarEstatisticasDashboard: 'Painel'
-};
-const _bootPendentes = new Set(Object.values(ROTULOS_BOOT));
+// v135: TELA DE CARREGAMENTO. Pedido do usuário: "abriu o site, começa na
+// tela de carregamento, com a evolução, e quando abrir já mostra tudo
+// funcional". Antes o painel aparecia na hora e os dados chegavam depois:
+// clicar num menu cedo demais pegava tela vazia ou pela metade. Agora
+// #telaCarregando (no HTML, visível desde o 1º instante) cobre tudo,
+// lista cada parte com ⏳/✅/❌ e só some quando as 9 voltaram SEM erro.
+// Se alguma falhar, diz qual e oferece "Tentar de novo" (só as que
+// falharam) ou "Abrir mesmo assim". Nenhuma leitura nova no Firestore:
+// são as mesmas chamadas de antes, só que esperadas.
+const BOOT_CARREGAMENTOS = [
+    ['carregarDadosAdmin', 'Cartões'],
+    ['carregarBoloesParaGerenciar', 'Bolões'],
+    ['carregarBoloesSelectParticipantes', 'Participantes'],
+    ['carregarParticipantesSelectFinanceiro', 'Financeiro'],
+    ['carregarReservas', 'Reservas'],
+    ['carregarBoloesSelectPremiacoes', 'Premiações'],
+    ['carregarPremiacoesPendentes', 'Prêmios pendentes'],
+    ['carregarEstatisticasDashboard', 'Painel'],
+    ['carregarPixConfig', 'PIX'],
+];
+const ROTULOS_BOOT = Object.fromEntries(BOOT_CARREGAMENTOS);
+const BOOT_TOTAL_CARREGAMENTOS = BOOT_CARREGAMENTOS.length;
+const _bootFeitos = new Set();   // rótulos que já voltaram
+const _bootFalhas = new Set();   // rótulos que voltaram com erro
 let _bootLogado = false;
-let _bootPainelFechado = false;
+let _bootIniciado = false;
+let _bootEncerrado = false;      // tela de carregamento já liberada
+let _bootTimerDemora = null;
+
+function _bootFuncoes() {
+    return { carregarDadosAdmin, carregarBoloesParaGerenciar, carregarBoloesSelectParticipantes,
+        carregarParticipantesSelectFinanceiro, carregarReservas, carregarBoloesSelectPremiacoes,
+        carregarPremiacoesPendentes, carregarEstatisticasDashboard, carregarPixConfig };
+}
+
+// Chamado no catch de cada carregamento do boot. Essas funções tratam o
+// próprio erro (mostram aviso e terminam normal); sem isto a tela diria
+// ✅ para algo que não carregou.
+function _bootFalhou(nomeFuncao) {
+    if (_bootEncerrado) return;
+    const rotulo = ROTULOS_BOOT[nomeFuncao];
+    if (rotulo) _bootFalhas.add(rotulo);
+}
 
 function _bootTrack(chamada) {
     const rotulo = ROTULOS_BOOT[chamada.name] || chamada.name;
+    _bootFeitos.delete(rotulo);
     let resultado;
     try { resultado = chamada(); } catch (e) { resultado = Promise.reject(e); }
-    Promise.resolve(resultado).catch(() => {}).finally(() => { _bootPendentes.delete(rotulo); _registrarBootConcluido(); });
+    Promise.resolve(resultado)
+        .catch(e => { console.error('Falha no carregamento inicial:', rotulo, e); _bootFalhas.add(rotulo); })
+        .finally(() => { _bootFeitos.add(rotulo); atualizarBootProgress(); });
     return resultado;
 }
 
-function _registrarBootConcluido() {
-    _bootConcluidos++;
+function iniciarCarregamentoAdmin() {
+    if (_bootIniciado) return;
+    _bootIniciado = true;
+    _telaCarregando('carregando');
+    const f = _bootFuncoes();
+    BOOT_CARREGAMENTOS.forEach(([nome]) => _bootTrack(f[nome]));
+    _armarAvisoDemora();
     atualizarBootProgress();
 }
 
-function _bootPainel(pct) {
-    let el = document.getElementById('bootPainel');
-    if (!_bootLogado || _bootPainelFechado) { if (el) el.remove(); return; }
-    if (!el) {
-        el = document.createElement('div');
-        el.id = 'bootPainel';
-        el.innerHTML = `<div class="boot-card" role="status" aria-live="polite">
-            <button type="button" class="boot-fechar" aria-label="Esconder" onclick="_bootPainelFechado=true;_bootPainel(0)">✕</button>
-            <div class="boot-titulo">Carregando o admin</div>
-            <div class="boot-pct" id="bootPct">0%</div>
-            <div class="boot-trilho"><div class="boot-barra" id="bootBarraCentro"></div></div>
-            <div class="boot-falta" id="bootFalta"></div>
-        </div>`;
-        document.body.appendChild(el);
+function _armarAvisoDemora() {
+    clearTimeout(_bootTimerDemora);
+    _bootTimerDemora = setTimeout(() => {
+        if (!_bootEncerrado && _bootFeitos.size < BOOT_TOTAL_CARREGAMENTOS) _telaCarregando('demorando');
+    }, 30000);
+}
+
+function _bootTentarDeNovo() {
+    const f = _bootFuncoes();
+    const repetir = BOOT_CARREGAMENTOS.filter(([, r]) => _bootFalhas.has(r));
+    repetir.forEach(([, r]) => _bootFalhas.delete(r));
+    _telaCarregando('carregando');
+    repetir.forEach(([nome]) => _bootTrack(f[nome]));
+    _armarAvisoDemora();
+    atualizarBootProgress();
+}
+
+function _bootLiberar() {
+    if (_bootEncerrado) return;
+    _bootEncerrado = true;
+    clearTimeout(_bootTimerDemora);
+    const tela = document.getElementById('telaCarregando');
+    if (!tela) return;
+    tela.classList.add('tc-saindo');
+    setTimeout(() => { tela.style.display = 'none'; }, 380);
+    window.scrollTo({ top: 0 });
+}
+
+function _telaCarregando(estado) {
+    const tela = document.getElementById('telaCarregando');
+    if (!tela || _bootEncerrado) return;
+    tela.dataset.estado = estado;
+    if (estado === 'login') { tela.style.display = 'none'; return; }
+    tela.style.display = 'flex';
+    tela.classList.remove('tc-saindo');
+    const status = document.getElementById('tcStatus');
+    const acoes = document.getElementById('tcAcoes');
+    const botaoAbrir = '<button type="button" class="tc-sec" onclick="_bootLiberar()">Abrir mesmo assim</button>';
+    if (estado === 'carregando') {
+        if (status) status.textContent = 'Carregando as informações…';
+        if (acoes) acoes.innerHTML = '';
+    } else if (estado === 'demorando') {
+        if (status) status.textContent = '⏳ Está demorando mais que o normal (internet lenta?). Continuo tentando…';
+        if (acoes) acoes.innerHTML = botaoAbrir;
+    } else if (estado === 'erro') {
+        if (status) status.textContent = '⚠️ Não carregou: ' + [..._bootFalhas].join(', ') + '. Os dados dessas partes podem estar incompletos.';
+        if (acoes) acoes.innerHTML = '<button type="button" onclick="_bootTentarDeNovo()">🔄 Tentar de novo</button>' + botaoAbrir;
     }
-    const pctEl = document.getElementById('bootPct');
-    const barra = document.getElementById('bootBarraCentro');
-    const falta = document.getElementById('bootFalta');
-    if (pctEl) pctEl.textContent = pct < 100 ? pct + '%' : '✅ 100%';
+}
+
+function _telaCarregandoAtualizar(pct) {
+    if (!_bootIniciado || _bootEncerrado) return;
+    const lista = document.getElementById('tcLista');
+    if (lista) lista.innerHTML = BOOT_CARREGAMENTOS.map(([, r]) => {
+        const feito = _bootFeitos.has(r);
+        const st = feito && _bootFalhas.has(r) ? 'erro' : feito ? 'ok' : 'esp';
+        const ic = st === 'ok' ? '✅' : st === 'erro' ? '❌' : '<span class="tc-gira" aria-hidden="true"></span>';
+        return `<li class="tc-${st}">${ic}<span>${r}</span></li>`;
+    }).join('');
+    const pctEl = document.getElementById('tcPct');
+    const barra = document.getElementById('tcBarra');
+    if (pctEl) pctEl.textContent = pct + '%';
     if (barra) barra.style.width = pct + '%';
-    if (falta) falta.textContent = pct < 100 && _bootPendentes.size
-        ? 'Falta: ' + [..._bootPendentes].join(', ')
-        : 'Tudo carregado!';
-    if (pct >= 100) {
-        el.classList.add('boot-fim');
-        setTimeout(() => { const e = document.getElementById('bootPainel'); if (e) e.remove(); }, 900);
+    if (_bootFeitos.size >= BOOT_TOTAL_CARREGAMENTOS) {
+        clearTimeout(_bootTimerDemora);
+        if (_bootFalhas.size) {
+            _telaCarregando('erro');
+        } else {
+            const status = document.getElementById('tcStatus');
+            if (status) status.textContent = '✅ Tudo carregado!';
+            setTimeout(_bootLiberar, 350);
+        }
     }
 }
 
 function atualizarBootProgress() {
+    const pct = Math.min(100, Math.round((_bootFeitos.size / BOOT_TOTAL_CARREGAMENTOS) * 100));
+    _telaCarregandoAtualizar(pct);
+    // Faixa fina do topo: só aparece se o admin escolheu "Abrir mesmo assim"
+    // com coisa ainda carregando.
     const pill = document.getElementById('bootProgress');
     const barra = document.getElementById('bootProgressBar');
-    if (!pill && !barra) return;
-
-    const pct = Math.min(100, Math.round((_bootConcluidos / BOOT_TOTAL_CARREGAMENTOS) * 100));
+    if (!_bootEncerrado) return;
     if (pill) {
-        pill.style.display = '';
-        pill.textContent = pct < 100 ? `⏳ Carregando… ${pct}%` : '✅ Carregado';
+        pill.style.display = pct < 100 ? '' : 'none';
+        pill.textContent = `⏳ Carregando… ${pct}%`;
     }
-    if (barra) barra.style.width = pct + '%';
-    _bootPainel(pct);
-
-    if (_bootConcluidos >= BOOT_TOTAL_CARREGAMENTOS) {
-        setTimeout(() => {
-            if (pill) pill.style.display = 'none';
-            if (barra) {
-                barra.style.opacity = '0';
-                setTimeout(() => { barra.style.width = '0%'; barra.style.opacity = '1'; }, 400);
-            }
-        }, 500);
+    if (barra) {
+        barra.style.width = pct + '%';
+        if (pct >= 100) setTimeout(() => { barra.style.opacity = '0'; }, 400);
     }
 }
 
@@ -462,19 +539,12 @@ function verificarAutenticacao() {
             console.log('✅ Usuário autenticado:', user.email);
             modal.classList.remove('show');
             modal.style.display = 'none';
-            // Sem reset do contador aqui de propósito: onAuthStateChanged
-            // pode disparar mais de 1 vez numa mesma sessão (ex.: usuário
-            // digita a senha alguns segundos depois de abrir a página,
-            // quando os outros 5 carregamentos do boot — que não dependem
-            // de login, as coleções lidas aqui já são de leitura pública —
-            // já terminaram). Resetar pra 0 aqui faria a barra "travar"
-            // num número menor que 100%, porque só os 2 desta função
-            // seriam recontados. _bootConcluidos nasce 0 (topo do arquivo)
-            // e só sobe — no fluxo normal (sessão já salva) chega em
-            // 7/7 do mesmo jeito.
+            // v135: todos os carregamentos do boot começam aqui, depois do
+            // login, e a tela de carregamento espera cada um. Se
+            // onAuthStateChanged disparar de novo na mesma sessão,
+            // iniciarCarregamentoAdmin() não repete nada (_bootIniciado).
             _bootLogado = true;
-            _bootTrack(carregarPixConfig);
-            _bootTrack(carregarDadosAdmin);
+            iniciarCarregamentoAdmin();
             // Contador de lançamentos aguardando o desktop no menu (v107)
             carregarLancamentosPendentes();
         } else {
@@ -483,6 +553,7 @@ function verificarAutenticacao() {
                 showToast('⛔ Esta conta não tem acesso ao painel', 'error');
                 firebase.auth().signOut();
             }
+            _telaCarregando('login');
             modal.classList.add('show');
             modal.style.display = 'flex';
         }
@@ -1940,7 +2011,7 @@ async function carregarPixConfig() {
         const doc = await db.collection('config_geral').doc('pix').get();
         const pix = doc.exists ? doc.data().chave : '';
         document.getElementById('pixConfig').value = pix;
-    } catch(e) { console.log('Erro ao carregar PIX:', e); }
+    } catch(e) { console.log('Erro ao carregar PIX:', e); _bootFalhou('carregarPixConfig'); }
 }
 
 async function salvarPixConfig() {
@@ -1997,23 +2068,33 @@ function montarIndiceCartoes(lista) {
     return { ultimosConcursos, concursosMap, boloesMap };
 }
 
+// v135: a tela de carregamento espera os cartões, então o cache local
+// (IndexedDB) não pode travar sem fim (o Safari do iPhone às vezes não
+// responde, e outra aba aberta pode bloquear). Passou de 4 s: desiste do
+// cache e segue (lê do servidor / não guarda desta vez).
+function _cacheComLimite(promessa) {
+    return Promise.race([promessa, new Promise((_, rej) =>
+        setTimeout(() => rej(new Error('cache local não respondeu em 4 s')), 4000))]);
+}
+
 function _abrirCacheCartoes() {
-    return new Promise((resolve, reject) => {
+    return _cacheComLimite(new Promise((resolve, reject) => {
         const pedido = indexedDB.open('boloes_admin_cache', 1);
         pedido.onupgradeneeded = () => pedido.result.createObjectStore('kv');
         pedido.onsuccess = () => resolve(pedido.result);
         pedido.onerror = () => reject(pedido.error);
-    });
+        pedido.onblocked = () => reject(new Error('cache local bloqueado por outra aba'));
+    }));
 }
 
 async function lerCacheCartoes() {
     try {
         const banco = await _abrirCacheCartoes();
-        return await new Promise((resolve, reject) => {
+        return await _cacheComLimite(new Promise((resolve, reject) => {
             const pedido = banco.transaction('kv').objectStore('kv').get('cartoes');
             pedido.onsuccess = () => resolve(pedido.result || null);
             pedido.onerror = () => reject(pedido.error);
-        });
+        }));
     } catch (e) {
         console.warn('Cache local de cartões indisponível:', e);
         return null;
@@ -2023,12 +2104,12 @@ async function lerCacheCartoes() {
 async function salvarCacheCartoes(versao) {
     try {
         const banco = await _abrirCacheCartoes();
-        await new Promise((resolve, reject) => {
+        await _cacheComLimite(new Promise((resolve, reject) => {
             const tx = banco.transaction('kv', 'readwrite');
             tx.objectStore('kv').put({ versao, docs: cartoes }, 'cartoes');
             tx.oncomplete = resolve;
             tx.onerror = () => reject(tx.error);
-        });
+        }));
     } catch (e) {
         console.warn('Não foi possível guardar o cache de cartões:', e);
     }
@@ -2132,6 +2213,7 @@ async function carregarDadosAdmin() {
             atualizarResumoBoloesAtivos();
         } catch (e) {
             console.log('⚠️ Nenhum bolão encontrado:', e);
+            _bootFalhou('carregarDadosAdmin');
             boloes = [];
         }
         
@@ -2145,6 +2227,7 @@ async function carregarDadosAdmin() {
 
     } catch (error) {
         console.error('Erro:', error);
+        _bootFalhou('carregarDadosAdmin');
         showToast('❌ Erro ao carregar: ' + error.message, 'error');
     } finally {
         _resolverCartoesProntos();
@@ -2988,6 +3071,7 @@ async function carregarBoloesParaGerenciar() {
             }
         } catch (e) {
             console.log('Erro ao carregar seleção:', e);
+            _bootFalhou('carregarBoloesParaGerenciar');
         }
         
         const ordemStatus = { 'aberto': 0, 'andamento': 1, 'encerrado': 2 };
@@ -3184,6 +3268,7 @@ async function carregarBoloesParaGerenciar() {
 
     } catch (error) {
         console.error('Erro ao carregar bolões:', error);
+        _bootFalhou('carregarBoloesParaGerenciar');
         container.innerHTML = '<div class="empty-state">Erro ao carregar bolões.</div>';
     }
 }
@@ -4704,6 +4789,7 @@ async function carregarBoloesSelectParticipantes() {
         
     } catch (error) {
         console.error('Erro ao carregar bolões:', error);
+        _bootFalhou('carregarBoloesSelectParticipantes');
     }
 }
 
@@ -5048,6 +5134,7 @@ async function carregarParticipantesSelectFinanceiro() {
         console.log(`✅ ${chaves.length} participante(s) distinto(s) carregado(s) no select de Financeiro por Participante`);
     } catch (error) {
         console.error('Erro ao carregar participantes pro select de Financeiro por Participante:', error);
+        _bootFalhou('carregarParticipantesSelectFinanceiro');
     }
 }
 
@@ -5265,6 +5352,7 @@ async function carregarPremiacoesPendentes() {
         container.innerHTML = html;
     } catch (error) {
         console.error('Erro ao carregar premiações pendentes:', error);
+        _bootFalhou('carregarPremiacoesPendentes');
         container.innerHTML = '<div class="empty-state">❌ Erro ao carregar pendentes</div>';
     }
 }
@@ -5389,6 +5477,7 @@ async function carregarReservas() {
         
     } catch (error) {
         console.error('Erro ao carregar reservas:', error);
+        _bootFalhou('carregarReservas');
         document.getElementById('listaReservas').innerHTML = '<div class="empty-state">❌ Erro ao carregar reservas</div>';
         showToast('❌ Erro ao carregar reservas', 'error');
     }
@@ -6279,6 +6368,7 @@ async function carregarEstatisticasDashboard() {
         
     } catch (error) {
         console.error('❌ Erro ao carregar estatísticas:', error);
+        _bootFalhou('carregarEstatisticasDashboard');
         atualizarDashboardEstatisticasVazio();
     }
 }
@@ -6969,15 +7059,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnRegistrarPremiacao) btnRegistrarPremiacao.onclick = registrarPremiacao;
 
     setTimeout(() => {
-        console.log('🔄 Carregando dados das abas...');
-        _bootTrack(carregarBoloesParaGerenciar);
-        _bootTrack(carregarBoloesSelectParticipantes);
-        _bootTrack(carregarParticipantesSelectFinanceiro);
-        _bootTrack(carregarReservas);
-        _bootTrack(carregarBoloesSelectPremiacoes);
-        _bootTrack(carregarPremiacoesPendentes);
+        // v135: as leituras das abas saíram daqui e rodam em
+        // iniciarCarregamentoAdmin(), depois do login, com a tela de
+        // carregamento esperando cada uma.
         exibirCartoesAdmin();
-        console.log('✅ Dados das abas carregados!');
     }, 300);
     
     inicializarGradeNumeros();
@@ -7033,9 +7118,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    setTimeout(() => {
-        _bootTrack(carregarEstatisticasDashboard);
-    }, 1500);
     
     const qtdConcursos = document.getElementById('qtdConcursos');
     if (qtdConcursos) qtdConcursos.addEventListener('change', atualizarResumo);
