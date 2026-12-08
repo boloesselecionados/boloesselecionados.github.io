@@ -288,6 +288,13 @@
             </select>
         </div>
 
+        <!-- v138: divulgar o bolão aberto. O link abre o site já neste
+             concurso e neste bolão (aplicarSelecaoDaUrl em script.js). -->
+        <div class="compartilhar-bolao">
+            <button type="button" class="btn-compartilhar-bolao zap" onclick="enviarLinkBolaoWhatsApp()">📲 Enviar no WhatsApp</button>
+            <button type="button" class="btn-compartilhar-bolao" onclick="copiarLinkBolao()">🔗 Copiar link</button>
+        </div>
+
         <div id="potencialArea"></div>
 
         <!-- resultadosArea ANTES de cartoesArea de propósito — pedido do

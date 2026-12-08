@@ -994,3 +994,13 @@ button:hover {
 .comp-grad{flex:1;height:6px;border-radius:9px;background:linear-gradient(90deg,hsl(215,80%,90%),hsl(215,80%,42%))}
 
 .comp-card *{box-sizing:border-box}
+
+/* v138: botões para divulgar o bolão aberto (abaixo do seletor de bolão).
+   width:auto porque a regra global de button usa 100%. */
+.compartilhar-bolao { display: flex; gap: 8px; margin: -4px 0 14px; }
+.compartilhar-bolao .btn-compartilhar-bolao {
+    width: auto; flex: 1 1 0; min-width: 0; min-height: 44px; padding: 10px 12px;
+    border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; color: #334155;
+    font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; touch-action: manipulation;
+}
+.compartilhar-bolao .btn-compartilhar-bolao.zap { background: #25d366; border-color: #25d366; color: #fff; }

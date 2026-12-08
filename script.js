@@ -331,6 +331,46 @@ function compartilharSite() {
     showToast('📱 Abrindo WhatsApp...', 'info');
 }
 
+// v138: link direto do bolão que está aberto (loteria + concurso + bolão),
+// para o admin divulgar aos participantes. Quem clica cai no mesmo lugar,
+// sem escolher nada. Sem valores em dinheiro, só o endereço.
+function linkDoBolaoAtual() {
+    const concursoSelect = document.getElementById('concursoSelect');
+    const bolaoSelect = document.getElementById('bolaoSelect');
+    const concurso = concursoSelect ? concursoSelect.value : '';
+    if (!concurso) return null;
+    const bolao = bolaoSelect && bolaoSelect.value && bolaoSelect.value !== 'todos' ? bolaoSelect.value : null;
+    let url = `${urlDoSite()}?loteria=${encodeURIComponent(loteriaAtual)}&concurso=${encodeURIComponent(concurso)}`;
+    if (bolao) url += `&bolao=${encodeURIComponent(bolao)}`;
+    return { url, concurso, bolao, loteria: NOME_LOTERIA[loteriaAtual] || loteriaAtual };
+}
+
+function mensagemLinkBolao(link) {
+    const titulo = link.bolao ? `🎯 *${link.bolao}*` : `🎯 *Bolões ${link.loteria}*`;
+    return `${titulo}\n${link.loteria} · concurso ${link.concurso}\n\n🎫 Veja todos os cartões${link.bolao ? ' do bolão' : ''} e acompanhe o resultado:\n🔗 ${link.url}`;
+}
+
+function enviarLinkBolaoWhatsApp() {
+    const link = linkDoBolaoAtual();
+    if (!link) { showToast('Escolha um concurso primeiro', 'warning'); return; }
+    const mensagem = mensagemLinkBolao(link);
+    const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+    const whatsappUrl = isMobile ? `https://api.whatsapp.com/send?text=${encodeURIComponent(mensagem)}` : `https://web.whatsapp.com/send?text=${encodeURIComponent(mensagem)}`;
+    window.open(whatsappUrl, '_blank');
+    showToast('📱 Abrindo WhatsApp...', 'info');
+}
+
+async function copiarLinkBolao() {
+    const link = linkDoBolaoAtual();
+    if (!link) { showToast('Escolha um concurso primeiro', 'warning'); return; }
+    try {
+        await navigator.clipboard.writeText(link.url);
+        showToast(link.bolao ? '🔗 Link do bolão copiado!' : '🔗 Link do concurso copiado!', 'success');
+    } catch (e) {
+        prompt('Copie o link:', link.url);
+    }
+}
+
 function enviarSugestao() {
     const numeroAdmin = '5561998507770';
     const mensagem = `💡 *SUGESTÃO PARA O SITE* 💡\n\nOlá! Gostaria de sugerir: `;
