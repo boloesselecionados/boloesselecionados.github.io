@@ -255,6 +255,20 @@
             border: 1px solid var(--cor-borda); border-left: 4px solid var(--cor-aviso); border-radius: var(--raio); background: var(--cor-superficie);
             color: var(--cor-texto); font: inherit; font-size: 14px; text-align: left; cursor: pointer; touch-action: manipulation; }
         .atencao-inicio .atencao-item .atencao-ir { margin-left: auto; color: var(--cor-primaria); font-weight: 700; white-space: nowrap; }
+        .acessos-site { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; padding: 14px; border: 1px solid var(--cor-borda); border-radius: var(--raio); background: var(--cor-fundo); }
+        .acessos-site:empty { display: none; }
+        .acessos-site .atencao-titulo { font-size: 13px; font-weight: 700; color: var(--cor-texto-sec); text-transform: uppercase; letter-spacing: .05em; }
+        .acessos-numeros { display: flex; gap: 10px; }
+        .acessos-numeros > div { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 8px; border-radius: 8px; background: var(--cor-card, #fff); border: 1px solid var(--cor-borda); }
+        .acessos-numeros b { font-size: 22px; color: var(--cor-texto); }
+        .acessos-numeros span { font-size: 12px; color: var(--cor-texto-sec); }
+        .acessos-barras { display: flex; gap: 6px; align-items: flex-end; }
+        .acessos-dia { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--cor-texto-sec); }
+        .acessos-coluna { width: 100%; height: 60px; display: flex; align-items: flex-end; background: var(--cor-borda); border-radius: 4px; overflow: hidden; }
+        .acessos-coluna > div { width: 100%; background: var(--cor-primaria); min-height: 2px; }
+        .acessos-dia small { font-weight: 700; color: var(--cor-texto); }
+        .acessos-nota { font-size: 12px; color: var(--cor-texto-sec); }
+        .acessos-alerta { padding: 8px 12px; border-left: 4px solid #f59e0b; background: rgba(245,158,11,.12); border-radius: 6px; font-weight: 700; }
         .atencao-inicio .atencao-ok { padding: 10px 14px; border: 1px solid var(--cor-borda); border-left: 4px solid var(--cor-sucesso, #22c55e);
             border-radius: var(--raio); background: var(--cor-superficie); font-size: 14px; color: var(--cor-texto-sec); }
 
@@ -1540,7 +1554,7 @@
     <!-- TOP BAR -->
     <!-- ============================================ -->
     <div class="top-bar">
-        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v139</span></div>
+        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v140</span></div>
         <div class="stats">
             <div class="stat" id="bootProgress" style="display:none;">⏳ Carregando… 0%</div>
             <div class="stat" id="totalCartoes">📊 0 cartões</div>
@@ -1641,6 +1655,8 @@
         <!-- v136: pendências com atalho (calculadas dos mesmos contadores
              do menu; nenhuma leitura nova no Firestore). -->
         <div id="atencaoInicio" class="atencao-inicio"></div>
+        <!-- v140: acessos ao site público (visitas_site) -->
+        <div id="acessosSite" class="acessos-site"></div>
 
         <div style="display:flex; align-items:center; gap:8px; background: var(--cor-fundo); border:1px solid var(--cor-borda); border-radius: var(--raio); padding:10px 14px; margin-bottom:18px; font-size:12px; color: var(--cor-texto-sec);">
             🔒 <span><strong style="color: var(--cor-texto);">Dados confidenciais</strong> — informações financeiras e de participantes protegidas, com acesso restrito a este painel.</span>
@@ -2601,6 +2617,7 @@
     <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
     <script src="firebase-config.js"></script>
     <script src="app-check-config.js"></script>
+    <script src="vitrine-codec.js"></script>
     <script src="admin.js"></script>
 
     <!-- Navegação (v136): menu de 6 itens + sub-abas -->
@@ -2702,6 +2719,7 @@
             if (atrasados) itens.push(['⏰', `${atrasados} participante(s) com parcela em atraso`, 'dinheiro', 'atrasados']);
             if (saldoBaixo) itens.push(['⚠️', 'Alerta de saldo baixo nas reservas', 'dinheiro', 'reservas']);
             if (aguardando) itens.push(['📨', `${aguardando} lançamento(s) aguardando o desktop`, 'dinheiro', 'receber']);
+            if (window._alertaAcessos) itens.push(['📈', window._alertaAcessos, 'inicio', 'inicio']);
             box.innerHTML = '<div class="atencao-titulo">Precisa de atenção</div>' + (itens.length
                 ? itens.map(([ic, txt, t, a]) => `<button type="button" class="atencao-item" onclick="irPara('${t}','${a}')"><span>${ic}</span><span>${txt}</span><span class="atencao-ir">Abrir ›</span></button>`).join('')
                 : '<div class="atencao-ok">✅ Nada pendente agora</div>');

@@ -550,6 +550,9 @@ function verificarAutenticacao() {
             // iniciarCarregamentoAdmin() não repete nada (_bootIniciado).
             _bootLogado = true;
             iniciarCarregamentoAdmin();
+            // v140: este aparelho não conta nos acessos do site público.
+            try { localStorage.setItem(CHAVE_NAO_CONTAR_VISITA, '1'); } catch (e) { /* modo privado */ }
+            carregarAcessosSite();
             // Contador de lançamentos aguardando o desktop no menu (v107)
             carregarLancamentosPendentes();
         } else {
@@ -2148,13 +2151,18 @@ async function publicarIndiceCartoes() {
                 atualizarUIComCartoesLocais();
             }
             const versao = Date.now();
+            // v140: o set() troca o documento inteiro; a lista da vitrine
+            // (que o site público usa) tem de continuar nele.
+            const vitrineAtual = atual.exists ? atual.data().vitrine : null;
             await REF_INDICE_CARTOES().set({
-                versao, total: cartoes.length, ...montarIndiceCartoes(cartoes), atualizadoEm: new Date()
+                versao, total: cartoes.length, ...montarIndiceCartoes(cartoes), atualizadoEm: new Date(),
+                ...(vitrineAtual ? { vitrine: vitrineAtual } : {})
             });
             _versaoCartoes = versao;
             await salvarCacheCartoes(versao);
         } while (_publicarIndiceDeNovo);
         try { localStorage.removeItem(CHAVE_INDICE_SUJO); } catch (e) { /* modo privado */ }
+        agendarVitrine();
     } catch (e) {
         console.warn('Índice de cartões não publicado (será refeito na próxima abertura):', e);
     } finally {
@@ -2189,6 +2197,221 @@ async function obterCartoesComCache() {
     } else {
         await salvarCacheCartoes(indice.versao);
     }
+}
+
+// ============================================
+// v140: VITRINE DO SITE PÚBLICO (proteção contra cópia em massa)
+// ============================================
+// Pedido do usuário: no site público dá para escolher concurso e bolão e
+// ver/copiar à mão, mas não puxar todos os cartões de uma vez. A coleção
+// `cartoes` fica só do admin (que continua vendo tudo); o site lê 1 pacote
+// por concurso em vitrine_cartoes/{loteria}_{concurso} (formato em
+// vitrine-codec.js). meta/cartoes_indice.vitrine = { 'mega_3100': hash }
+// diz ao site quais concursos aparecem. Só pacote com hash diferente é
+// regravado. Sai do site o concurso sorteado há mais de VITRINE_DIAS dias.
+const VITRINE_DIAS = 60;
+const VITRINE_LIMITE_TAMANHO = 900000; // documento do Firestore: máx. 1 MiB
+const REF_VITRINE = id => db.collection('vitrine_cartoes').doc(id);
+let _datasConferidosPromise = null;
+let _vitrineTimer = null;
+let _sincronizandoVitrine = false;
+let _vitrineDeNovo = false;
+let vitrineStatus = null;
+
+// 'DD/MM/AAAA' (API da Caixa) ou ISO 'AAAA-MM-DD...' -> ms; null se não der.
+function _dataParaMs(texto) {
+    if (!texto) return null;
+    const s = String(texto).trim();
+    let m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    if (m) return Date.UTC(+m[3], +m[2] - 1, +m[1], 12);
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3], 12);
+    return null;
+}
+
+function dataDoSorteioConferido(d) {
+    if (!d) return null;
+    const sorteio = _dataParaMs(d.dataSorteio);
+    return sorteio !== null ? sorteio : _dataParaMs(d.dataConferencia);
+}
+
+// Quais concursos ficam no site e com quais cartões.
+// datas: { 'mega_3000': ms | null } dos concursos já conferidos.
+// - conferido: fica até VITRINE_DIAS dias depois do sorteio (sem data
+//   legível, fica — melhor sobrar do que sumir um concurso por engano);
+// - não conferido: fica, a não ser que um concurso MAIOR da mesma loteria
+//   já tenha sido sorteado há mais de VITRINE_DIAS dias (cartão esquecido).
+function planejarVitrine(lista, datas, agora) {
+    const limite = agora - VITRINE_DIAS * 86400000;
+    const velhoMax = {};
+    Object.keys(datas).forEach(chave => {
+        const ms = datas[chave];
+        const i = chave.lastIndexOf('_');
+        const tipo = chave.slice(0, i), n = parseInt(chave.slice(i + 1), 10);
+        if (ms !== null && ms < limite && !(velhoMax[tipo] >= n)) velhoMax[tipo] = n;
+    });
+    const grupos = {};
+    lista.forEach(c => {
+        if (!c || !c.tipo || !c.concurso) return;
+        const chave = `${c.tipo}_${String(c.concurso)}`;
+        if (!grupos[chave]) grupos[chave] = { tipo: c.tipo, concurso: String(c.concurso), cartoes: [] };
+        grupos[chave].cartoes.push(c);
+    });
+    const plano = {};
+    Object.keys(grupos).forEach(chave => {
+        const g = grupos[chave];
+        const fica = Object.prototype.hasOwnProperty.call(datas, chave)
+            ? (datas[chave] === null || datas[chave] >= limite)
+            : !(velhoMax[g.tipo] >= parseInt(g.concurso, 10));
+        if (fica) plano[chave] = g;
+    });
+    return plano;
+}
+
+function _lerDatasConferidos() {
+    if (!_datasConferidosPromise) {
+        _datasConferidosPromise = db.collection('resultados_conferidos').get().then(snap => {
+            const datas = {};
+            snap.forEach(doc => { datas[doc.id] = dataDoSorteioConferido(doc.data()); });
+            return datas;
+        }).catch(e => { _datasConferidosPromise = null; throw e; });
+    }
+    return _datasConferidosPromise;
+}
+
+function agendarVitrine(atraso = 2000) {
+    clearTimeout(_vitrineTimer);
+    _vitrineTimer = setTimeout(() => { sincronizarVitrine(); }, atraso);
+}
+
+async function sincronizarVitrine() {
+    if (typeof VitrineCodec === 'undefined') return;
+    if (_sincronizandoVitrine) { _vitrineDeNovo = true; return; }
+    if (_publicandoIndice) { agendarVitrine(); return; }
+    _sincronizandoVitrine = true;
+    try {
+        do {
+            _vitrineDeNovo = false;
+            await _sincronizarVitrineUmaVez();
+        } while (_vitrineDeNovo);
+    } catch (e) {
+        console.warn('Vitrine do site público não atualizada (tenta de novo na próxima mudança ou abertura):', e);
+        vitrineStatus = { erro: String((e && e.message) || e), em: new Date() };
+    } finally {
+        _sincronizandoVitrine = false;
+    }
+}
+
+async function _sincronizarVitrineUmaVez() {
+    const docIndice = await REF_INDICE_CARTOES().get();
+    // Memória diferente do índice publicado (ainda carregando, ou outro
+    // aparelho mudou): espera; publicarIndiceCartoes() chama de novo.
+    if (!docIndice.exists || !cartoes.length || docIndice.data().total !== cartoes.length) return;
+    const datas = await _lerDatasConferidos();
+    const plano = planejarVitrine(cartoes, datas, Date.now());
+    const antiga = docIndice.data().vitrine || {};
+    const nova = {};
+    const grandes = [];
+    let gravados = 0;
+    for (const chave of Object.keys(plano).sort()) {
+        const g = plano[chave];
+        const pacote = VitrineCodec.codificar(g.tipo, g.concurso, g.cartoes);
+        if (pacote.d.length > VITRINE_LIMITE_TAMANHO) {
+            // Não cabe num documento; o concurso que já estava no ar fica
+            // com o pacote anterior em vez de sumir do site.
+            grandes.push(chave);
+            if (antiga[chave]) nova[chave] = antiga[chave];
+            continue;
+        }
+        nova[chave] = pacote.h;
+        if (antiga[chave] === pacote.h) continue;
+        await REF_VITRINE(chave).set({ ...pacote, atualizadoEm: new Date() });
+        gravados++;
+    }
+    const removidos = Object.keys(antiga).filter(chave => !Object.prototype.hasOwnProperty.call(nova, chave));
+    if (gravados || removidos.length || Object.keys(nova).length !== Object.keys(antiga).length) {
+        await REF_INDICE_CARTOES().update({ vitrine: nova, vitrineEm: new Date() });
+    }
+    // Apaga só depois de o índice parar de apontar para eles.
+    for (const chave of removidos) await REF_VITRINE(chave).delete();
+    vitrineStatus = { concursos: Object.keys(nova).length, gravados, removidos: removidos.length, grandes, em: new Date() };
+    console.log(`🛡️ Vitrine do site: ${vitrineStatus.concursos} concurso(s) no ar, ${gravados} atualizado(s), ${removidos.length} retirado(s)`);
+    if (grandes.length) showToast(`⚠️ Concurso grande demais para o site: ${grandes.join(', ')}`, 'warning');
+}
+
+// ============================================
+// v140: ACESSOS AO SITE PÚBLICO
+// ============================================
+// O site grava em visitas_site/{AAAA-MM-DD} só contadores (total, por hora
+// e por página) — nenhum dado pessoal. Aparelho onde o admin entrou recebe
+// a marca abaixo e não é contado (contador-visitas.js).
+const CHAVE_NAO_CONTAR_VISITA = 'naoContarVisita';
+
+function diaSaoPaulo(ms) {
+    const p = {};
+    new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(new Date(ms)).forEach(x => { p[x.type] = x.value; });
+    return `${p.year}-${p.month}-${p.day}`;
+}
+
+// dias: [{ dia, total, horas: { '00': n, ... } }], hoje primeiro (8 dias).
+function resumirAcessos(dias) {
+    const hoje = dias[0] ? dias[0].total : 0;
+    const ontem = dias[1] ? dias[1].total : 0;
+    const anteriores = dias.slice(1, 8).map(d => d.total);
+    const media = anteriores.length ? anteriores.reduce((s, n) => s + n, 0) / anteriores.length : 0;
+    const semana = dias.slice(0, 7).reduce((s, d) => s + d.total, 0);
+    let horaPico = null;
+    const horas = (dias[0] && dias[0].horas) || {};
+    Object.keys(horas).forEach(h => { if (horas[h] > 0 && (horaPico === null || horas[h] > horas[horaPico])) horaPico = h; });
+    const pico = hoje >= 30 && hoje > 3 * Math.max(media, 5);
+    return { hoje, ontem, semana, media, horaPico, horaPicoTotal: horaPico === null ? 0 : horas[horaPico], pico };
+}
+
+async function carregarAcessosSite() {
+    const box = document.getElementById('acessosSite');
+    if (!box) return;
+    const agora = Date.now();
+    const nomes = [];
+    for (let i = 0; i < 8; i++) nomes.push(diaSaoPaulo(agora - i * 86400000));
+    let dias;
+    try {
+        const docs = await Promise.all(nomes.map(n => db.collection('visitas_site').doc(n).get()));
+        dias = docs.map((doc, i) => {
+            const d = doc.exists ? doc.data() : {};
+            const horas = {};
+            Object.keys(d).forEach(k => { if (/^h\d{2}$/.test(k)) horas[k.slice(1)] = d[k] || 0; });
+            return { dia: nomes[i], total: d.total || 0, horas };
+        });
+    } catch (e) {
+        console.warn('Contador de acessos indisponível:', e);
+        box.innerHTML = '<div class="atencao-titulo">Acessos ao site público</div>'
+            + '<div class="acessos-nota">Contador ainda não disponível (regras do Firebase).</div>';
+        return;
+    }
+    const r = resumirAcessos(dias);
+    const semana = dias.slice(0, 7).reverse();
+    const maior = Math.max(1, ...semana.map(d => d.total));
+    const rotulo = dia => { const [, m, d] = dia.split('-'); return `${d}/${m}`; };
+    box.innerHTML = `
+        <div class="atencao-titulo">Acessos ao site público</div>
+        <div class="acessos-numeros">
+            <div><b>${r.hoje}</b><span>hoje</span></div>
+            <div><b>${r.ontem}</b><span>ontem</span></div>
+            <div><b>${r.semana}</b><span>últimos 7 dias</span></div>
+        </div>
+        <div class="acessos-barras">${semana.map(d => `
+            <div class="acessos-dia" title="${rotulo(d.dia)}: ${d.total} acesso(s)">
+                <div class="acessos-coluna"><div style="height:${Math.round(d.total / maior * 100)}%"></div></div>
+                <small>${d.total}</small><span>${rotulo(d.dia)}</span>
+            </div>`).join('')}
+        </div>
+        ${r.horaPico !== null ? `<div class="acessos-nota">Hora com mais acessos hoje: ${parseInt(r.horaPico, 10)}h (${r.horaPicoTotal})</div>` : ''}
+        ${r.pico ? `<div class="acessos-alerta">📈 Movimento fora do normal hoje: ${r.hoje} acessos (média ${r.media.toFixed(1).replace('.', ',')} por dia)</div>` : ''}
+        <div class="acessos-nota">Conta só dia, hora e página, sem dado pessoal. Este aparelho não entra na contagem.
+        Cópia feita direto no banco, sem abrir o site, não aparece aqui: veja Firebase Console › Firestore › Uso.</div>`;
+    window._alertaAcessos = r.pico ? `Movimento fora do normal no site hoje (${r.hoje} acessos)` : null;
+    if (typeof atualizarResumoMenu === 'function') atualizarResumoMenu();
 }
 
 // v107: as telas de bolões (Gestão, Participantes, Pagamentos, Inscrições)
@@ -2229,6 +2452,8 @@ async function carregarDadosAdmin() {
         carregarOtimizadorCotas();
         atualizarPainelConferencia();
         showToast('✅ Dados carregados!', 'success');
+        // v140: pacotes da vitrine do site público, depois de tudo na tela.
+        agendarVitrine(1500);
 
     } catch (error) {
         console.error('Erro:', error);

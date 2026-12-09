@@ -1784,6 +1784,24 @@ async function mostrarCartoes(numerosSorteados = null, trevosSorteados = null) {
 // trocar de loteria, relê o índice (1 leitura, no máx. a cada 30s) e,
 // se mudou, recarrega tudo.
 let _versaoIndiceSite = null;
+// v140: { 'mega_3100': hash } — concursos com pacote na vitrine; null =
+// índice sem vitrine (antes de o admin publicar os pacotes) ou não lido.
+let _vitrineSite = null;
+
+function assinaturaIndiceSite(d) {
+    const v = (d && d.vitrine) || {};
+    return String(d && d.versao) + '|' + Object.keys(v).sort().map(k => k + ':' + v[k]).join(',');
+}
+
+function filtrarIndicePelaVitrine(vitrine, ultimosConcursos, concursosMap, boloesMap) {
+    const tem = (lot, n) => Object.prototype.hasOwnProperty.call(vitrine, `${lot}_${n}`);
+    for (const lot of Object.keys(concursosMap)) {
+        concursosMap[lot] = (concursosMap[lot] || []).filter(n => tem(lot, n));
+        ultimosConcursos[lot] = concursosMap[lot].length ? Math.max(...concursosMap[lot]) : null;
+        const porConcurso = boloesMap[lot] || {};
+        for (const n of Object.keys(porConcurso)) if (!tem(lot, n)) delete porConcurso[n];
+    }
+}
 let _ultimaChecagemIndice = 0;
 let _recarregandoPorIndice = false;
 
@@ -1794,7 +1812,7 @@ async function indiceDeCartoesMudou() {
     _ultimaChecagemIndice = agora;
     try {
         const doc = await db.collection('meta').doc('cartoes_indice').get();
-        return doc.exists && doc.data().versao !== _versaoIndiceSite;
+        return doc.exists && assinaturaIndiceSite(doc.data()) !== _versaoIndiceSite;
     } catch (e) {
         console.warn('Não consegui conferir se há cartões novos:', e);
         return false;
@@ -1827,17 +1845,15 @@ async function carregarDados() {
     adiantarUltimoConcurso(loteriaAtual);
 
     try {
-        // 1 leitura em vez de todos os cartões a cada visita; a leitura
-        // completa só roda se o índice ainda não existir.
-        let indiceCartoes = null;
-        try {
-            const docIndice = await db.collection('meta').doc('cartoes_indice').get();
-            if (docIndice.exists) indiceCartoes = docIndice.data();
-            _versaoIndiceSite = indiceCartoes ? indiceCartoes.versao : null;
-            _ultimaChecagemIndice = Date.now();
-        } catch (e) {
-            console.warn('Índice de cartões indisponível, lendo a coleção:', e);
-        }
+        // 1 leitura em vez de todos os cartões a cada visita. v140: sem o
+        // índice não há mais "ler a coleção inteira" (era o jeito mais fácil
+        // de copiar todos os cartões); cai no aviso de erro e tenta de novo.
+        const docIndice = await db.collection('meta').doc('cartoes_indice').get();
+        if (!docIndice.exists) throw new Error('índice de cartões ainda não publicado');
+        const indiceCartoes = docIndice.data();
+        _versaoIndiceSite = assinaturaIndiceSite(indiceCartoes);
+        _ultimaChecagemIndice = Date.now();
+        _vitrineSite = (indiceCartoes.vitrine && typeof indiceCartoes.vitrine === 'object') ? indiceCartoes.vitrine : null;
 
         const ultimosConcursos = (indiceCartoes && indiceCartoes.ultimosConcursos) || {};
         const concursosMap = (indiceCartoes && indiceCartoes.concursosMap) || {};
@@ -1849,27 +1865,10 @@ async function carregarDados() {
             if (!boloesMap[lot]) boloesMap[lot] = {};
         }
 
-        const concursosSnapshot = indiceCartoes ? [] : await db.collection('cartoes').get();
+        // v140: só os concursos que estão na vitrine (sorteados há até 60
+        // dias, ou ainda por sortear) aparecem para escolher.
+        if (_vitrineSite) filtrarIndicePelaVitrine(_vitrineSite, ultimosConcursos, concursosMap, boloesMap);
 
-        concursosSnapshot.forEach(doc => {
-            const d = doc.data();
-            if (d && d.concurso && d.tipo && concursosMap[d.tipo]) {
-                const concursoNum = parseInt(d.concurso);
-                const bolao = d.bolao || 'Sem Bolão';
-                
-                if (!ultimosConcursos[d.tipo] || concursoNum > ultimosConcursos[d.tipo]) {
-                    ultimosConcursos[d.tipo] = concursoNum;
-                }
-                if (!concursosMap[d.tipo].includes(concursoNum)) {
-                    concursosMap[d.tipo].push(concursoNum);
-                }
-                if (!boloesMap[d.tipo][concursoNum]) {
-                    boloesMap[d.tipo][concursoNum] = new Set();
-                }
-                boloesMap[d.tipo][concursoNum].add(bolao);
-            }
-        });
-        
         for (const loteria of TODAS_LOTERIAS) {
             for (const concurso in boloesMap[loteria]) {
                 boloesMap[loteria][concurso] = Array.from(boloesMap[loteria][concurso] || []);
@@ -2493,12 +2492,40 @@ function _leituraUnica(cache, chave, ler, guardar = () => true) {
     return item.promessa;
 }
 
+// v140: pacote do concurso em vitrine_cartoes (formato em vitrine-codec.js).
+// null = não há pacote (ou a regra ainda não existe); outro erro sobe.
+async function _lerPacoteVitrine(loteria, concurso) {
+    if (typeof VitrineCodec === 'undefined') return null;
+    try {
+        const doc = await db.collection('vitrine_cartoes').doc(`${loteria}_${concurso}`).get();
+        if (!doc.exists) return null;
+        return VitrineCodec.decodificar(loteria, String(concurso), doc.data().d);
+    } catch (e) {
+        if (e && e.code === 'permission-denied') return null;
+        throw e;
+    }
+}
+
 function lerCartoesConcurso(loteria, concurso) {
     return _leituraUnica(_cacheCartoesConcurso, `${loteria}_${concurso}`, async () => {
-        const snapshot = await db.collection('cartoes')
-            .where('tipo', '==', loteria)
-            .where('concurso', '==', String(concurso))
-            .get();
+        const chave = `${loteria}_${concurso}`;
+        // Concurso fora da vitrine (sorteado há mais de 60 dias): saiu do site.
+        if (_vitrineSite && !Object.prototype.hasOwnProperty.call(_vitrineSite, chave)) return [];
+        const pacote = await _lerPacoteVitrine(loteria, concurso);
+        if (pacote) return pacote;
+        if (_vitrineSite) throw new Error('pacote do concurso indisponível');
+        // Transição: antes de o admin publicar os pacotes, consulta antiga.
+        let snapshot;
+        try {
+            snapshot = await db.collection('cartoes')
+                .where('tipo', '==', loteria)
+                .where('concurso', '==', String(concurso))
+                .get();
+        } catch (e) {
+            // coleção já fechada ao público e concurso sem pacote: não está no site
+            if (e && e.code === 'permission-denied') return [];
+            throw e;
+        }
         // sem internet o Firestore devolve lista vazia em vez de erro
         if (snapshot.empty && snapshot.metadata && snapshot.metadata.fromCache) throw new Error('sem conexão');
         const lista = [];
