@@ -45,7 +45,7 @@ let reservasCarregadas = []; // última lista carregada em carregarReservas() �
 // gatilho (saldo atual < limite) — pedido do usuário (03/11): "quero
 // poder ajustar sem mexer em código". Valor padrão até carregar de
 // config_geral/alertas (ver verificarAlertasSaldoBaixo).
-let limiteAlertaSaldoBaixo = 20;
+let limiteAlertaSaldoBaixo = 10;  // v139: padrão 10 (pedido do usuário); o valor salvo em Ajustes manda
 
 // Data de HOJE no fuso local (não UTC), no formato "AAAA-MM-DD" que o
 // <input type="date"> espera. Achado real do usuário: perto da meia-noite
@@ -128,6 +128,9 @@ async function registrarMovimentoNoFirestore({ pessoaId, pessoaNova, nome, telef
         });
     }
 
+    // v139: devolve o saldo da pessoa antes e depois deste lançamento (os
+    // mesmos valores gravados na transação) para o relatório do lote.
+    let resultadoSaldo = null;
     await db.runTransaction(async (tx) => {
         const personSnap = await tx.get(personRef);
         const gravarExtra = extraTx ? await extraTx(tx, movRef) : null;
@@ -147,6 +150,7 @@ async function registrarMovimentoNoFirestore({ pessoaId, pessoaNova, nome, telef
             saldoAtual = saldoLedger;
         }
         const novoSaldo = saldoAtual + delta;
+        resultadoSaldo = { saldoAnterior: saldoAtual, saldoNovo: novoSaldo };
 
         tx.set(movRef, {
             tipo, valor: valorNum, data, descricao: descricao || '',
@@ -180,6 +184,7 @@ async function registrarMovimentoNoFirestore({ pessoaId, pessoaNova, nome, telef
     } catch (e) {
         console.warn('Lançamento gravado, mas o aviso ao desktop falhou (sem urgência, ele confere sozinho a cada 20s):', e);
     }
+    return resultadoSaldo;
 }
 
 // Autocorreção do saldo cacheado (saldoReserva) — achado real (02/11):
@@ -5549,7 +5554,7 @@ async function verificarAlertasSaldoBaixo() {
     try {
         const docConfig = await db.collection('config_geral').doc('alertas').get();
         const limiteSalvo = docConfig.exists ? Number(docConfig.data().limiteSaldoBaixo) : null;
-        limiteAlertaSaldoBaixo = (limiteSalvo && limiteSalvo > 0) ? limiteSalvo : 20;
+        limiteAlertaSaldoBaixo = (limiteSalvo && limiteSalvo > 0) ? limiteSalvo : 10;
         const inputLimite = document.getElementById('limiteAlertaSaldoBaixoInput');
         if (inputLimite && document.activeElement !== inputLimite) {
             inputLimite.value = limiteAlertaSaldoBaixo.toFixed(2);
@@ -5777,7 +5782,7 @@ async function mostrarHistorico(id, nome) {
                     </div>
                     <div style="display: flex; justify-content: space-between; color: #64748b; font-size: 11px;">
                         <span>${dataItem}</span>
-                        <span>Saldo: R$ ${(item.saldoNovo || 0).toFixed(2)}</span>
+                        <span>Saldo: R$ ${(item.saldoAnterior || 0).toFixed(2)} → <strong>R$ ${(item.saldoNovo || 0).toFixed(2)}</strong></span>
                     </div>
                     ${item.descricao ? `<div style="color: #475569; font-size: 11px; margin-top: 2px;">📝 ${item.descricao}</div>` : ''}
                 </div>
@@ -6017,9 +6022,12 @@ function abrirModalLancamentoLote() {
     modal.style.cssText = `
         position: fixed; top: 0; left: 0; width: 100%; height: 100%;
         background: rgba(0,0,0,0.8); z-index: 10001;
-        display: flex; justify-content: center; align-items: center;
+        display: flex; justify-content: center; align-items: flex-start;
         padding: 20px; overflow-y: auto;
     `;
+    // v139: alinhado no topo (antes: centro). No iPhone, o 1º toque no
+    // REGISTRAR fechava o teclado, a janela recentralizava e o botão saía
+    // de baixo do dedo: precisava tocar 2 vezes.
 
     const hoje = dataLocalISO();
     // Mesmo achado do modal simples (abrirModalRegistrarMovimento) — essa
@@ -6036,7 +6044,7 @@ function abrirModalLancamentoLote() {
                    style="display:flex; align-items:center; gap:10px; padding:9px 6px; border-bottom:1px solid #f1f5f9; cursor:pointer;">
                 <input type="checkbox" class="lote-checkbox" value="${r.id}" style="width:18px; height:18px; flex-shrink:0;">
                 <span style="flex:1; font-size:14px; color:#1e293b;">${escapeHtml(r.nome)}</span>
-                <span style="font-size:12px; color:${r.saldo > 0 ? '#10b981' : r.saldo < 0 ? '#ef4444' : '#94a3b8'};">R$ ${saldo}</span>
+                <span class="lote-saldo" style="font-size:12px; color:${r.saldo > 0 ? '#10b981' : r.saldo < 0 ? '#ef4444' : '#94a3b8'};">R$ ${saldo}</span>
             </label>`;
     }).join('');
 
@@ -6084,7 +6092,9 @@ function abrirModalLancamentoLote() {
 
             <div id="loteResumoSessao" style="font-size:12px; color:#64748b; text-align:center; margin-bottom:10px; display:none;"></div>
 
-            <button id="btnConfirmarLote" style="width:100%; padding: 14px; background: #8b5cf6; color: white; border: none; border-radius: 12px; font-weight: bold; font-size: 15px; cursor: pointer; margin-bottom: 10px;">✅ REGISTRAR SELECIONADOS</button>
+            <button id="btnConfirmarLote" type="button" style="width:100%; padding: 14px; background: #8b5cf6; color: white; border: none; border-radius: 12px; font-weight: bold; font-size: 15px; cursor: pointer; margin-bottom: 10px; touch-action: manipulation;">✅ REGISTRAR SELECIONADOS</button>
+
+            <div id="loteRelatorio" style="display:none; margin-bottom:10px;"></div>
             <button id="btnFecharLote" style="width:100%; padding: 10px; background: transparent; color: #64748b; border: none; font-size: 13px; cursor: pointer;">Concluir e fechar</button>
         </div>
     `;
@@ -6101,6 +6111,14 @@ function abrirModalLancamentoLote() {
     // achar que todo mundo foi gravado. Acumula as falhas de TODAS as
     // rodadas desta sessão do modal e mantém visíveis até fechar.
     let falhasAcumuladasSessao = [];
+
+    // v139: saldo conhecido de cada pessoa durante esta janela. Começa com o
+    // da tela e é atualizado com o saldo devolvido por cada gravação, para
+    // o total "antes" da rodada 2 já contar o que a rodada 1 debitou.
+    const saldoConhecido = new Map(reservasCarregadas.map(r => [r.id, r.saldo || 0]));
+    const totalReserva = () => [...saldoConhecido.values()].reduce((s, v) => s + v, 0);
+    const rodadas = [];
+    let loteEmAndamento = false;
 
     function checkboxesVisiveis() {
         return Array.from(listaEl.querySelectorAll('.lote-linha-pessoa'))
@@ -6136,7 +6154,8 @@ function abrirModalLancamentoLote() {
     document.getElementById('btnFecharLote').onclick = () => modal.remove();
     modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
 
-    document.getElementById('btnConfirmarLote').onclick = async () => {
+    const executarLote = async () => {
+        if (loteEmAndamento) return;
         const tipo = document.getElementById('loteTipo').value;
         const valor = parseFloat(document.getElementById('loteValor').value);
         const data = document.getElementById('loteData').value;
@@ -6149,6 +6168,10 @@ function abrirModalLancamentoLote() {
 
         const btnConfirmar = document.getElementById('btnConfirmarLote');
         btnConfirmar.disabled = true;
+        loteEmAndamento = true;
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        const totalAntesRodada = totalReserva();
+        const linhasRodada = [];
 
         // Cada pessoa tem sua própria gravação atômica (lançamento +
         // incremento do saldo dela + aviso global) — não dá pra juntar
@@ -6164,13 +6187,22 @@ function abrirModalLancamentoLote() {
             btnConfirmar.textContent = `⏳ Gravando ${i + 1}/${selecionados.length}...`;
             const reserva = reservasCarregadas.find(r => r.id === cb.value);
             try {
-                await registrarMovimentoNoFirestore({
+                const r = await registrarMovimentoNoFirestore({
                     pessoaId: cb.value, pessoaNova: false,
                     nome: reserva ? reserva.nome : '',
                     telefone: reserva ? (reserva.telefone || '') : '',
                     tipo, valor, data, descricao
                 });
                 sucesso++;
+                if (r) {
+                    saldoConhecido.set(cb.value, r.saldoNovo);
+                    linhasRodada.push({ nome: reserva ? reserva.nome : cb.value, antes: r.saldoAnterior, depois: r.saldoNovo });
+                    const span = cb.closest('.lote-linha-pessoa')?.querySelector('.lote-saldo');
+                    if (span) {
+                        span.textContent = `R$ ${r.saldoNovo.toFixed(2)}`;
+                        span.style.color = r.saldoNovo > 0 ? '#10b981' : r.saldoNovo < 0 ? '#ef4444' : '#94a3b8';
+                    }
+                }
             } catch (error) {
                 console.error('Erro ao registrar lote para', cb.value, error);
                 falhas.push(reserva ? reserva.nome : cb.value);
@@ -6178,6 +6210,10 @@ function abrirModalLancamentoLote() {
         }
 
         try {
+            if (sucesso > 0) {
+                rodadas.push({ tipo, valor, sucesso, falhas: [...falhas], totalAntes: totalAntesRodada, totalDepois: totalReserva(), linhas: linhasRodada });
+                _renderizarRelatorioLote(document.getElementById('loteRelatorio'), rodadas);
+            }
             totalRegistradoSessao += sucesso;
             falhasAcumuladasSessao.push(...falhas);
             resumoEl.style.display = '';
@@ -6206,8 +6242,191 @@ function abrirModalLancamentoLote() {
         } finally {
             btnConfirmar.disabled = false;
             btnConfirmar.textContent = '✅ REGISTRAR SELECIONADOS';
+            loteEmAndamento = false;
         }
     };
+
+    // v139: responde no 1º toque. pointerup dispara antes do teclado do
+    // iPhone fechar e mexer na tela; o click fica de reserva (teclado de
+    // computador, leitores de tela). loteEmAndamento + intervalo mínimo
+    // garantem que um toque nunca vira 2 lançamentos.
+    const btnConfirmarLote = document.getElementById('btnConfirmarLote');
+    let ultimoDisparoLote = 0;
+    const dispararLote = (e) => {
+        if (e && e.type === 'pointerup' && e.pointerType === 'mouse') return;
+        const agora = Date.now();
+        if (agora - ultimoDisparoLote < 800) return;
+        ultimoDisparoLote = agora;
+        executarLote();
+    };
+    btnConfirmarLote.addEventListener('pointerup', dispararLote);
+    btnConfirmarLote.addEventListener('click', dispararLote);
+}
+
+// v139: relatório que fica na janela do lote depois de cada REGISTRAR
+// (pedido do usuário: "me informe o saldo anterior da reserva e o saldo
+// após os registros"). Saldo de cada pessoa antes/depois vem da própria
+// gravação; o total da reserva é a soma dos saldos de todas as pessoas.
+function _renderizarRelatorioLote(el, rodadas) {
+    if (!el) return;
+    const fmt = v => `R$ ${v.toFixed(2)}`;
+    const blocos = rodadas.map((rd, i) => {
+        const nomeTipo = rd.tipo === 'deposito' ? '💰 Depósito' : '💸 Saque/uso';
+        const diff = rd.totalDepois - rd.totalAntes;
+        const linhas = rd.linhas.map(l => `<tr><td style="padding:3px 4px;">${escapeHtml(l.nome)}</td>
+            <td style="padding:3px 4px; text-align:right; color:#64748b;">${fmt(l.antes)}</td>
+            <td style="padding:3px 4px; text-align:right; font-weight:700; color:${l.depois < 0 ? '#dc2626' : '#0f172a'};">${fmt(l.depois)}</td></tr>`).join('');
+        return `<div style="border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px; margin-bottom:8px; text-align:left;">
+            <div style="font-weight:700; font-size:13px; color:#1e293b;">Rodada ${i + 1} · ${nomeTipo} de ${fmt(rd.valor)} × ${rd.sucesso} = ${fmt(rd.valor * rd.sucesso)}</div>
+            <div style="font-size:13px; margin:6px 0; padding:8px; background:#f8fafc; border-radius:8px;">
+                💼 Saldo total da reserva: <strong>${fmt(rd.totalAntes)}</strong> → <strong>${fmt(rd.totalDepois)}</strong>
+                <span style="color:${diff < 0 ? '#dc2626' : '#16a34a'}; font-weight:700;">(${diff < 0 ? '−' : '+'}${fmt(Math.abs(diff))})</span>
+            </div>
+            ${rd.falhas.length ? `<div style="font-size:12px; color:#dc2626; font-weight:700; margin-bottom:4px;">⚠️ Não gravou: ${rd.falhas.map(escapeHtml).join(', ')}</div>` : ''}
+            <table style="width:100%; border-collapse:collapse; font-size:12px;">
+                <tr style="color:#64748b;"><th style="text-align:left; padding:3px 4px;">Pessoa</th><th style="text-align:right; padding:3px 4px;">Antes</th><th style="text-align:right; padding:3px 4px;">Depois</th></tr>
+                ${linhas}
+            </table>
+        </div>`;
+    }).reverse();
+    el.innerHTML = `<div style="font-weight:700; font-size:13px; color:#475569; margin-bottom:6px; text-align:left;">🧾 Relatório desta janela</div>` + blocos.join('');
+    el.style.display = '';
+    el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// v139: HISTÓRICO GERAL de uso da reserva, para auditoria. Todas as
+// pessoas, linha a linha: data, pessoa, lançamento, saldo dela antes →
+// depois e o total da reserva antes → depois. Só roda quando o admin
+// clica (lê o histórico de todo mundo: custo proporcional ao número de
+// lançamentos, por isso nunca é automático).
+async function abrirHistoricoGeralReservas() {
+    if (!reservasCarregadas || !reservasCarregadas.length) {
+        showToast('⚠️ Reservas ainda não carregadas — clique em Atualizar', 'warning');
+        return;
+    }
+    document.getElementById('modalHistoricoGeral')?.remove();
+    const modal = document.createElement('div');
+    modal.id = 'modalHistoricoGeral';
+    modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,.8); z-index:10001; display:flex; justify-content:center; align-items:flex-start; padding:16px; overflow-y:auto;';
+    modal.innerHTML = `
+        <div style="background:#fff; border-radius:20px; max-width:640px; width:100%; padding:20px;">
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
+                <div style="font-weight:800; font-size:17px; flex:1;">📒 Histórico de uso da reserva</div>
+                <button type="button" id="hgFechar" style="width:auto; border:none; background:#e2e8f0; border-radius:10px; padding:8px 12px; font-weight:700; cursor:pointer;">Fechar</button>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                <select id="hgPeriodo" class="form-control" style="flex:1; min-width:130px; margin:0;">
+                    <option value="7">Últimos 7 dias</option>
+                    <option value="30" selected>Últimos 30 dias</option>
+                    <option value="90">Últimos 90 dias</option>
+                    <option value="0">Tudo</option>
+                </select>
+                <select id="hgTipo" class="form-control" style="flex:1; min-width:130px; margin:0;">
+                    <option value="todos">Todos os lançamentos</option>
+                    <option value="saque" selected>Só saques/usos</option>
+                    <option value="deposito">Só depósitos</option>
+                </select>
+                <input type="text" id="hgBusca" class="form-control" placeholder="🔍 Pessoa" style="flex:1; min-width:120px; margin:0;">
+            </div>
+            <div id="hgConteudo" style="font-size:13px; color:#64748b;">Carregando…</div>
+        </div>`;
+    document.body.appendChild(modal);
+    modal.querySelector('#hgFechar').onclick = () => modal.remove();
+    modal.onclick = e => { if (e.target === modal) modal.remove(); };
+
+    const conteudo = modal.querySelector('#hgConteudo');
+    let movimentos;
+    try {
+        movimentos = await _lerTodosMovimentosReserva(n => {
+            conteudo.textContent = `⏳ Lendo o histórico de cada pessoa… ${n}/${reservasCarregadas.length}`;
+        });
+    } catch (e) {
+        console.error('Histórico geral:', e);
+        conteudo.innerHTML = `<div style="color:#dc2626;">❌ Não consegui ler o histórico: ${escapeHtml(e.message || String(e))}</div>`;
+        return;
+    }
+    const render = () => _renderizarHistoricoGeral(conteudo, movimentos, {
+        dias: parseInt(modal.querySelector('#hgPeriodo').value, 10),
+        tipo: modal.querySelector('#hgTipo').value,
+        busca: modal.querySelector('#hgBusca').value.trim().toLowerCase()
+    });
+    ['hgPeriodo', 'hgTipo'].forEach(id => modal.querySelector('#' + id).onchange = render);
+    modal.querySelector('#hgBusca').oninput = render;
+    render();
+}
+
+// Lê os lançamentos de todas as pessoas e calcula, na ordem em que foram
+// gravados, o saldo de cada pessoa e o total da reserva antes/depois de
+// cada um. Mesma ordem do histórico individual (buscarHistoricoDerivado):
+// criadoEm, e quem não tiver criadoEm vem primeiro.
+async function _lerTodosMovimentosReserva(progresso) {
+    const pessoas = [...reservasCarregadas];
+    const todos = [];
+    let lidas = 0;
+    for (let i = 0; i < pessoas.length; i += 5) {
+        await Promise.all(pessoas.slice(i, i + 5).map(async p => {
+            const snap = await db.collection('reservas_participantes').doc(p.id).collection('movimentos').get();
+            snap.docs.forEach((d, k) => {
+                const m = d.data();
+                const ts = m.criadoEm && m.criadoEm.toMillis ? m.criadoEm.toMillis() : 0;
+                todos.push({ pessoaId: p.id, nome: p.nome || p.id, tipo: m.tipo, valor: Number(m.valor) || 0,
+                    descricao: m.descricao || '', dataTxt: m.data || '', ts, ordem: k });
+            });
+            lidas++;
+            if (progresso) progresso(lidas);
+        }));
+    }
+    todos.sort((a, b) => a.ts - b.ts || a.ordem - b.ordem);
+    const saldoPessoa = new Map();
+    let total = 0;
+    todos.forEach(m => {
+        const delta = m.tipo === 'deposito' ? m.valor : -m.valor;
+        const antes = saldoPessoa.get(m.pessoaId) || 0;
+        m.saldoAntes = antes;
+        m.saldoDepois = antes + delta;
+        saldoPessoa.set(m.pessoaId, m.saldoDepois);
+        m.totalAntes = total;
+        total += delta;
+        m.totalDepois = total;
+    });
+    return todos;
+}
+
+function _renderizarHistoricoGeral(el, movimentos, { dias, tipo, busca }) {
+    const fmt = v => `R$ ${v.toFixed(2)}`;
+    const desde = dias > 0 ? Date.now() - dias * 86400000 : 0;
+    const totalAtual = movimentos.length ? movimentos[movimentos.length - 1].totalDepois : 0;
+    const totalTela = reservasCarregadas.reduce((s, r) => s + (r.saldo || 0), 0);
+    const confere = Math.abs(totalAtual - totalTela) < 0.005;
+    const visiveis = movimentos.filter(m =>
+        (m.ts === 0 ? dias === 0 : m.ts >= desde) &&
+        (tipo === 'todos' || (tipo === 'deposito' ? m.tipo === 'deposito' : m.tipo !== 'deposito')) &&
+        (!busca || m.nome.toLowerCase().includes(busca))
+    ).reverse();
+    const somaSaidas = visiveis.filter(m => m.tipo !== 'deposito').reduce((s, m) => s + m.valor, 0);
+    const somaEntradas = visiveis.filter(m => m.tipo === 'deposito').reduce((s, m) => s + m.valor, 0);
+    const linhas = visiveis.map(m => {
+        const quando = m.ts ? new Date(m.ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
+            : (m.dataTxt ? m.dataTxt.split('-').reverse().join('/') : 'sem data');
+        const dep = m.tipo === 'deposito';
+        return `<div style="border-bottom:1px solid #f1f5f9; padding:8px 2px;">
+            <div style="display:flex; justify-content:space-between; gap:8px;">
+                <span style="font-weight:700; color:#1e293b;">${escapeHtml(m.nome)}</span>
+                <span style="font-weight:800; color:${dep ? '#16a34a' : '#dc2626'}; white-space:nowrap;">${dep ? '+' : '−'} ${fmt(m.valor)}</span>
+            </div>
+            <div style="font-size:12px; color:#64748b;">${quando} · ${dep ? '💰 Depósito' : '💸 Saque/uso'}${m.descricao ? ' · ' + escapeHtml(m.descricao) : ''}</div>
+            <div style="font-size:12px; color:#334155; margin-top:2px;">Saldo da pessoa: ${fmt(m.saldoAntes)} → <strong>${fmt(m.saldoDepois)}</strong>
+                <span style="color:#94a3b8;"> · Total da reserva: ${fmt(m.totalAntes)} → ${fmt(m.totalDepois)}</span></div>
+        </div>`;
+    }).join('');
+    el.innerHTML = `
+        <div style="padding:10px 12px; border-radius:12px; background:${confere ? '#f0fdf4' : '#fef2f2'}; color:#1e293b; margin-bottom:10px;">
+            💼 Total da reserva pelo histórico: <strong>${fmt(totalAtual)}</strong>
+            ${confere ? '<span style="color:#16a34a;">· confere com o total da tela ✅</span>'
+                      : `<span style="color:#dc2626;">· a tela mostra ${fmt(totalTela)} ⚠️ use "Verificar/corrigir saldos"</span>`}
+        </div>
+        <div style="font-size:12px; color:#475569; margin-bottom:6px;">${visiveis.length} lançamento(s) no filtro · saídas ${fmt(somaSaidas)} · entradas ${fmt(somaEntradas)}</div>
+        ${linhas || '<div style="padding:12px; text-align:center;">Nenhum lançamento neste filtro</div>'}`;
 }
 
 // completo=true pula o filtro "a partir do último depósito" e manda o
@@ -7053,6 +7272,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnRegistrarMovimentoReserva) btnRegistrarMovimentoReserva.onclick = abrirModalRegistrarMovimento;
     const btnLancamentoLoteReserva = document.getElementById('btnLancamentoLoteReserva');
     if (btnLancamentoLoteReserva) btnLancamentoLoteReserva.onclick = abrirModalLancamentoLote;
+    const btnHistoricoReservas = document.getElementById('btnHistoricoReservas');
+    if (btnHistoricoReservas) btnHistoricoReservas.onclick = abrirHistoricoGeralReservas;
 
     const premBolaoSelect = document.getElementById('premBolaoSelect');
     if (premBolaoSelect) premBolaoSelect.onchange = atualizarCamposPremiacaoPorBolao;
