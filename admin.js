@@ -6060,9 +6060,11 @@ function abrirModalRegistrarMovimento() {
     modal.style.cssText = `
         position: fixed; top: 0; left: 0; width: 100%; height: 100%;
         background: rgba(0,0,0,0.8); z-index: 10001;
-        display: flex; justify-content: center; align-items: center;
+        display: flex; justify-content: center; align-items: flex-start;
         padding: 20px; overflow-y: auto;
     `;
+    // v141: no topo, igual ao lote (no iPhone, centralizada, o teclado
+    // empurrava a janela e cortava o começo dela).
 
     // Achado real do usuário: a lista aqui vinha "bagunçada" (sem ordem
     // aparente) e alguns nomes tinham telefone do lado, outros não.
@@ -6206,11 +6208,29 @@ function abrirModalRegistrarMovimento() {
         btnConfirmar.textContent = '⏳ Gravando...';
 
         try {
-            await registrarMovimentoNoFirestore({
+            const r = await registrarMovimentoNoFirestore({
                 pessoaId, pessoaNova, nome, telefone, chavePix, tipo, valor, data, descricao
             });
             showToast('✅ Registrado — já está valendo no saldo!', 'success');
-            modal.remove();
+            // v141: mesmo resumo do lote (pedido do usuário): saldo da
+            // pessoa e total da reserva, antes e depois deste registro.
+            const totalOutros = (reservasCarregadas || [])
+                .filter(x => x.id !== pessoaId)
+                .reduce((s, x) => s + (x.saldo || 0), 0);
+            const caixa = modal.firstElementChild;
+            if (r && caixa) {
+                if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+                caixa.innerHTML = _htmlResumoRegistroIndividual({
+                    nome, tipo, valor,
+                    antes: r.saldoAnterior, depois: r.saldoNovo,
+                    totalAntes: totalOutros + r.saldoAnterior, totalDepois: totalOutros + r.saldoNovo
+                });
+                document.getElementById('btnResumoFechar').onclick = () => modal.remove();
+                document.getElementById('btnResumoOutro').onclick = () => { modal.remove(); abrirModalRegistrarMovimento(); };
+                modal.scrollTop = 0;
+            } else {
+                modal.remove();
+            }
             carregarReservas();
         } catch (error) {
             console.error('Erro ao registrar movimento:', error);
@@ -6221,6 +6241,32 @@ function abrirModalRegistrarMovimento() {
     };
 
     atualizarToggle();
+}
+
+function _htmlResumoRegistroIndividual({ nome, tipo, valor, antes, depois, totalAntes, totalDepois }) {
+    const fmt = v => `R$ ${v.toFixed(2)}`;
+    const nomeTipo = tipo === 'deposito' ? '💰 Depósito' : '💸 Saque/uso';
+    const diff = totalDepois - totalAntes;
+    return `
+        <div style="font-size: 32px; text-align: center; margin-bottom: 8px;">✅</div>
+        <div style="font-weight: bold; font-size: 18px; text-align: center; margin-bottom: 14px;">REGISTRADO</div>
+        <div style="border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px; margin-bottom:14px; text-align:left;">
+            <div style="font-weight:700; font-size:13px; color:#1e293b;">${nomeTipo} de ${fmt(Number(valor))}</div>
+            <div style="font-size:13px; margin:6px 0; padding:8px; background:#f8fafc; border-radius:8px;">
+                💼 Saldo total da reserva: <strong>${fmt(totalAntes)}</strong> → <strong>${fmt(totalDepois)}</strong>
+                <span style="color:${diff < 0 ? '#dc2626' : '#16a34a'}; font-weight:700;">(${diff < 0 ? '−' : '+'}${fmt(Math.abs(diff))})</span>
+            </div>
+            <table style="width:100%; border-collapse:collapse; font-size:12px;">
+                <tr style="color:#64748b;"><th style="text-align:left; padding:3px 4px;">Pessoa</th><th style="text-align:right; padding:3px 4px;">Antes</th><th style="text-align:right; padding:3px 4px;">Depois</th></tr>
+                <tr><td style="padding:3px 4px;">${escapeHtml(nome)}</td>
+                    <td style="padding:3px 4px; text-align:right; color:#64748b;">${fmt(antes)}</td>
+                    <td style="padding:3px 4px; text-align:right; font-weight:700; color:${depois < 0 ? '#dc2626' : '#0f172a'};">${fmt(depois)}</td></tr>
+            </table>
+        </div>
+        <div style="display:flex; gap:8px;">
+            <button id="btnResumoOutro" type="button" style="flex:1; width:auto; padding:12px; border-radius:10px; border:2px solid #0071e3; background:white; color:#0071e3; font-weight:700;">➕ Registrar outro</button>
+            <button id="btnResumoFechar" type="button" style="flex:1; width:auto; padding:12px; border-radius:10px; border:none; background:#0071e3; color:white; font-weight:700;">Fechar</button>
+        </div>`;
 }
 
 // Lançamento em lote: marca vários nomes de uma vez, um valor só, registra
@@ -6517,141 +6563,6 @@ function _renderizarRelatorioLote(el, rodadas) {
     el.innerHTML = `<div style="font-weight:700; font-size:13px; color:#475569; margin-bottom:6px; text-align:left;">🧾 Relatório desta janela</div>` + blocos.join('');
     el.style.display = '';
     el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-}
-
-// v139: HISTÓRICO GERAL de uso da reserva, para auditoria. Todas as
-// pessoas, linha a linha: data, pessoa, lançamento, saldo dela antes →
-// depois e o total da reserva antes → depois. Só roda quando o admin
-// clica (lê o histórico de todo mundo: custo proporcional ao número de
-// lançamentos, por isso nunca é automático).
-async function abrirHistoricoGeralReservas() {
-    if (!reservasCarregadas || !reservasCarregadas.length) {
-        showToast('⚠️ Reservas ainda não carregadas — clique em Atualizar', 'warning');
-        return;
-    }
-    document.getElementById('modalHistoricoGeral')?.remove();
-    const modal = document.createElement('div');
-    modal.id = 'modalHistoricoGeral';
-    modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,.8); z-index:10001; display:flex; justify-content:center; align-items:flex-start; padding:16px; overflow-y:auto;';
-    modal.innerHTML = `
-        <div style="background:#fff; border-radius:20px; max-width:640px; width:100%; padding:20px;">
-            <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
-                <div style="font-weight:800; font-size:17px; flex:1;">📒 Histórico de uso da reserva</div>
-                <button type="button" id="hgFechar" style="width:auto; border:none; background:#e2e8f0; border-radius:10px; padding:8px 12px; font-weight:700; cursor:pointer;">Fechar</button>
-            </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-                <select id="hgPeriodo" class="form-control" style="flex:1; min-width:130px; margin:0;">
-                    <option value="7">Últimos 7 dias</option>
-                    <option value="30" selected>Últimos 30 dias</option>
-                    <option value="90">Últimos 90 dias</option>
-                    <option value="0">Tudo</option>
-                </select>
-                <select id="hgTipo" class="form-control" style="flex:1; min-width:130px; margin:0;">
-                    <option value="todos">Todos os lançamentos</option>
-                    <option value="saque" selected>Só saques/usos</option>
-                    <option value="deposito">Só depósitos</option>
-                </select>
-                <input type="text" id="hgBusca" class="form-control" placeholder="🔍 Pessoa" style="flex:1; min-width:120px; margin:0;">
-            </div>
-            <div id="hgConteudo" style="font-size:13px; color:#64748b;">Carregando…</div>
-        </div>`;
-    document.body.appendChild(modal);
-    modal.querySelector('#hgFechar').onclick = () => modal.remove();
-    modal.onclick = e => { if (e.target === modal) modal.remove(); };
-
-    const conteudo = modal.querySelector('#hgConteudo');
-    let movimentos;
-    try {
-        movimentos = await _lerTodosMovimentosReserva(n => {
-            conteudo.textContent = `⏳ Lendo o histórico de cada pessoa… ${n}/${reservasCarregadas.length}`;
-        });
-    } catch (e) {
-        console.error('Histórico geral:', e);
-        conteudo.innerHTML = `<div style="color:#dc2626;">❌ Não consegui ler o histórico: ${escapeHtml(e.message || String(e))}</div>`;
-        return;
-    }
-    const render = () => _renderizarHistoricoGeral(conteudo, movimentos, {
-        dias: parseInt(modal.querySelector('#hgPeriodo').value, 10),
-        tipo: modal.querySelector('#hgTipo').value,
-        busca: modal.querySelector('#hgBusca').value.trim().toLowerCase()
-    });
-    ['hgPeriodo', 'hgTipo'].forEach(id => modal.querySelector('#' + id).onchange = render);
-    modal.querySelector('#hgBusca').oninput = render;
-    render();
-}
-
-// Lê os lançamentos de todas as pessoas e calcula, na ordem em que foram
-// gravados, o saldo de cada pessoa e o total da reserva antes/depois de
-// cada um. Mesma ordem do histórico individual (buscarHistoricoDerivado):
-// criadoEm, e quem não tiver criadoEm vem primeiro.
-async function _lerTodosMovimentosReserva(progresso) {
-    const pessoas = [...reservasCarregadas];
-    const todos = [];
-    let lidas = 0;
-    for (let i = 0; i < pessoas.length; i += 5) {
-        await Promise.all(pessoas.slice(i, i + 5).map(async p => {
-            const snap = await db.collection('reservas_participantes').doc(p.id).collection('movimentos').get();
-            snap.docs.forEach((d, k) => {
-                const m = d.data();
-                const ts = m.criadoEm && m.criadoEm.toMillis ? m.criadoEm.toMillis() : 0;
-                todos.push({ pessoaId: p.id, nome: p.nome || p.id, tipo: m.tipo, valor: Number(m.valor) || 0,
-                    descricao: m.descricao || '', dataTxt: m.data || '', ts, ordem: k });
-            });
-            lidas++;
-            if (progresso) progresso(lidas);
-        }));
-    }
-    todos.sort((a, b) => a.ts - b.ts || a.ordem - b.ordem);
-    const saldoPessoa = new Map();
-    let total = 0;
-    todos.forEach(m => {
-        const delta = m.tipo === 'deposito' ? m.valor : -m.valor;
-        const antes = saldoPessoa.get(m.pessoaId) || 0;
-        m.saldoAntes = antes;
-        m.saldoDepois = antes + delta;
-        saldoPessoa.set(m.pessoaId, m.saldoDepois);
-        m.totalAntes = total;
-        total += delta;
-        m.totalDepois = total;
-    });
-    return todos;
-}
-
-function _renderizarHistoricoGeral(el, movimentos, { dias, tipo, busca }) {
-    const fmt = v => `R$ ${v.toFixed(2)}`;
-    const desde = dias > 0 ? Date.now() - dias * 86400000 : 0;
-    const totalAtual = movimentos.length ? movimentos[movimentos.length - 1].totalDepois : 0;
-    const totalTela = reservasCarregadas.reduce((s, r) => s + (r.saldo || 0), 0);
-    const confere = Math.abs(totalAtual - totalTela) < 0.005;
-    const visiveis = movimentos.filter(m =>
-        (m.ts === 0 ? dias === 0 : m.ts >= desde) &&
-        (tipo === 'todos' || (tipo === 'deposito' ? m.tipo === 'deposito' : m.tipo !== 'deposito')) &&
-        (!busca || m.nome.toLowerCase().includes(busca))
-    ).reverse();
-    const somaSaidas = visiveis.filter(m => m.tipo !== 'deposito').reduce((s, m) => s + m.valor, 0);
-    const somaEntradas = visiveis.filter(m => m.tipo === 'deposito').reduce((s, m) => s + m.valor, 0);
-    const linhas = visiveis.map(m => {
-        const quando = m.ts ? new Date(m.ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
-            : (m.dataTxt ? m.dataTxt.split('-').reverse().join('/') : 'sem data');
-        const dep = m.tipo === 'deposito';
-        return `<div style="border-bottom:1px solid #f1f5f9; padding:8px 2px;">
-            <div style="display:flex; justify-content:space-between; gap:8px;">
-                <span style="font-weight:700; color:#1e293b;">${escapeHtml(m.nome)}</span>
-                <span style="font-weight:800; color:${dep ? '#16a34a' : '#dc2626'}; white-space:nowrap;">${dep ? '+' : '−'} ${fmt(m.valor)}</span>
-            </div>
-            <div style="font-size:12px; color:#64748b;">${quando} · ${dep ? '💰 Depósito' : '💸 Saque/uso'}${m.descricao ? ' · ' + escapeHtml(m.descricao) : ''}</div>
-            <div style="font-size:12px; color:#334155; margin-top:2px;">Saldo da pessoa: ${fmt(m.saldoAntes)} → <strong>${fmt(m.saldoDepois)}</strong>
-                <span style="color:#94a3b8;"> · Total da reserva: ${fmt(m.totalAntes)} → ${fmt(m.totalDepois)}</span></div>
-        </div>`;
-    }).join('');
-    el.innerHTML = `
-        <div style="padding:10px 12px; border-radius:12px; background:${confere ? '#f0fdf4' : '#fef2f2'}; color:#1e293b; margin-bottom:10px;">
-            💼 Total da reserva pelo histórico: <strong>${fmt(totalAtual)}</strong>
-            ${confere ? '<span style="color:#16a34a;">· confere com o total da tela ✅</span>'
-                      : `<span style="color:#dc2626;">· a tela mostra ${fmt(totalTela)} ⚠️ use "Verificar/corrigir saldos"</span>`}
-        </div>
-        <div style="font-size:12px; color:#475569; margin-bottom:6px;">${visiveis.length} lançamento(s) no filtro · saídas ${fmt(somaSaidas)} · entradas ${fmt(somaEntradas)}</div>
-        ${linhas || '<div style="padding:12px; text-align:center;">Nenhum lançamento neste filtro</div>'}`;
 }
 
 // completo=true pula o filtro "a partir do último depósito" e manda o
@@ -7497,8 +7408,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnRegistrarMovimentoReserva) btnRegistrarMovimentoReserva.onclick = abrirModalRegistrarMovimento;
     const btnLancamentoLoteReserva = document.getElementById('btnLancamentoLoteReserva');
     if (btnLancamentoLoteReserva) btnLancamentoLoteReserva.onclick = abrirModalLancamentoLote;
-    const btnHistoricoReservas = document.getElementById('btnHistoricoReservas');
-    if (btnHistoricoReservas) btnHistoricoReservas.onclick = abrirHistoricoGeralReservas;
 
     const premBolaoSelect = document.getElementById('premBolaoSelect');
     if (premBolaoSelect) premBolaoSelect.onchange = atualizarCamposPremiacaoPorBolao;
