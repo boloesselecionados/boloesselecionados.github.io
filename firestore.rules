@@ -21,8 +21,11 @@ service cloud.firestore {
     // firebase-config.js). Volta a ser leitura 100% aberta até a causa
     // ser corrigida (recriar a chave garantindo o projeto certo) e
     // validada de novo, com mais cuidado, antes de reativar a exigência.
+    // v141 (10/12/2026): FECHADA ao público a pedido do usuário (proteção
+    // contra cópia em massa). O site público lê só vitrine_cartoes (1
+    // pacote por concurso, montado pelo admin); só o admin lê tudo aqui.
     match /cartoes/{document} {
-      allow read: if true;
+      allow read: if isAdmin();
       allow write, delete: if isAdmin();
     }
     match /resultados_mega/{document} {
