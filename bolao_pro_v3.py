@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-SISTEMA DE GESTÃO DE BOLÕES PRO v8.6
+SISTEMA DE GESTÃO DE BOLÕES PRO v8.8
+Novidade v8.8 (saque emergencial reposto):
+- Saque marcado como "Reposto" deixa de contar como saque emergencial e
+  de descontar do saldo (Início, Depósitos e limite de um novo saque).
+
 Novidade v8.6 (Dupla Sena):
 - Bolão de Dupla Sena (pelo nome ou pela loteria escolhida) é publicado
   no site como "duplasena".
@@ -3237,7 +3241,17 @@ def _fila_listar():
             return docs
 
 
-VERSAO_DESKTOP = "v8.7"
+VERSAO_DESKTOP = "v8.8"
+
+
+def _saques_em_aberto(fetchone, bolao_id):
+    """Soma dos saques emergenciais que ainda faltam repor. O que já foi
+    devolvido (reposto=1) voltou pra conta e não desconta mais do saldo."""
+    r = fetchone("SELECT SUM(valor) as t FROM saques_emergenciais"
+                 " WHERE bolao_id=? AND COALESCE(reposto,0)=0", (bolao_id,))
+    return (r["t"] if r else 0) or 0
+
+
 FIREBASE_DESKTOP_STATUS = (
     "https://firestore.googleapis.com/v1/projects/mega-sena-sistema"
     "/databases/(default)/documents/meta/desktop_status"
@@ -8181,7 +8195,7 @@ class BolaoApp:
         self._dash_fundo_labels = {}
         fundo_items = [
             ("fundo_dep",   "Total Depositado",  "#afffca"),
-            ("fundo_saques","Saques Emerg.",     "#ffaaaa"),
+            ("fundo_saques","Saques a Repor",    "#ffaaaa"),
             ("fundo_saldo", "Saldo na Conta",    "#ffd700"),
             ("fundo_pend",  "Pendente Depósito", "#ffcc88"),
         ]
@@ -8621,9 +8635,7 @@ class BolaoApp:
         td_row = self.db.fetchone(
             "SELECT SUM(valor) as t FROM pagamentos WHERE bolao_id=? AND depositado=1", (bid,))
         tot_dep_fundo = td_row["t"] or 0
-        sq_row = self.db.fetchone(
-            "SELECT SUM(valor) as t FROM saques_emergenciais WHERE bolao_id=?", (bid,))
-        tot_saques = sq_row["t"] or 0
+        tot_saques = _saques_em_aberto(self.db.fetchone, bid)
         saldo_conta = tot_dep_fundo - tot_saques
         pend_dep_val = total_pago - tot_dep_fundo
 
@@ -8932,7 +8944,7 @@ class BolaoApp:
             ("dep_recebido",  "💰 Total Recebido",       "#2196F3"),
             ("dep_depositado","✅ Total Depositado",      "#1D9E75"),
             ("dep_pendente",  "⏳ Pendente de Depósito", "#e67e22"),
-            ("dep_sacado",    "💸 Saques Emergenciais",  "#e74c3c"),
+            ("dep_sacado",    "💸 Saques a Repor",        "#e74c3c"),
             ("dep_saldo",     "🏦 Saldo Real na Conta",  "#8e44ad"),
         ]
         for attr, titulo, cor in card_defs:
@@ -9051,9 +9063,7 @@ class BolaoApp:
         pct  = (td/tr*100) if tr>0 else 0
 
         # Saques emergenciais
-        sq_row = self.db.fetchone(
-            "SELECT SUM(valor) as t FROM saques_emergenciais WHERE bolao_id=?",(bid,))
-        total_sacado = sq_row["t"] or 0
+        total_sacado = _saques_em_aberto(self.db.fetchone, bid)
         saldo_real   = td - total_sacado
 
         # Atualiza cards
@@ -9104,9 +9114,7 @@ class BolaoApp:
         # Verifica saldo disponível
         td_row = self.db.fetchone(
             "SELECT SUM(valor) as t FROM pagamentos WHERE bolao_id=? AND depositado=1",(bid,))
-        sq_row = self.db.fetchone(
-            "SELECT SUM(valor) as t FROM saques_emergenciais WHERE bolao_id=?",(bid,))
-        saldo = (td_row["t"] or 0) - (sq_row["t"] or 0)
+        saldo = (td_row["t"] or 0) - _saques_em_aberto(self.db.fetchone, bid)
 
         if v > saldo:
             messagebox.showwarning("Saldo Insuficiente",
