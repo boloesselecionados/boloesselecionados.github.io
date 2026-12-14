@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-SISTEMA DE GESTÃO DE BOLÕES PRO v8.8
+SISTEMA DE GESTÃO DE BOLÕES PRO v8.9
+Novidade v8.9 (administrador na contagem do Financeiro):
+- Financeiro > Participantes conta e lista o administrador que não paga,
+  como Início, Relatório, Cards e site já faziam ("56 (55 pagam)").
+
 Novidade v8.8 (saque emergencial reposto):
 - Saque marcado como "Reposto" deixa de contar como saque emergencial e
   de descontar do saldo (Início, Depósitos e limite de um novo saque).
@@ -3241,7 +3245,25 @@ def _fila_listar():
             return docs
 
 
-VERSAO_DESKTOP = "v8.8"
+VERSAO_DESKTOP = "v8.9"
+
+
+def _linha_adm_isento(bolao, adm_ja_listado):
+    """Linha do administrador que não paga e não está cadastrado como
+    participante (mesma regra do Início e da publicação no site), ou None.
+    id=None: não existe cadastro, então não abre ficha nem pagamento."""
+    nome = (bolao.get("adm_nome") or "").strip()
+    if not nome or bolao.get("adm_paga") or adm_ja_listado:
+        return None
+    return {"id": None, "nome": nome, "telefone": "-", "cotas": 1, "pago": 0,
+            "ve": 0, "saldo": 0, "status_label": "Não Paga", "tag": "quitado",
+            "isento": True}
+
+
+def _texto_total_participantes(dados):
+    """"56 (55 pagam)" quando há alguém isento; senão só o total."""
+    pagam = sum(1 for d in dados if not d.get("isento"))
+    return str(len(dados)) if pagam == len(dados) else f"{len(dados)} ({pagam} pagam)"
 
 
 def _saques_em_aberto(fetchone, bolao_id):
@@ -5937,6 +5959,7 @@ class BolaoApp:
         _,parc_esp,parc = self._calc_parcela_atual(bd)
         parts = self.db.fetchall(
             "SELECT * FROM participantes WHERE bolao_id=? AND ativo=1 ORDER BY nome",(bid,))
+        adm_ja_listado = False
         for pt in parts:
             pt_d = dict(pt)
             pago_row = self.db.fetchone(
@@ -5951,11 +5974,17 @@ class BolaoApp:
                 {"is_adm": eh_adm}, pago, ve,
                 *_esp_parcela_status(self.db, bd, pt_d["id"], ve, parc_esp, parc, cotas), adm_paga)
             saldo = saldo_f if saldo_f is not None else max(0, ve - pago)
+            adm_ja_listado = adm_ja_listado or bool(eh_adm)
             self._fin_dados_full.append({
+                "isento": bool(eh_adm) and not adm_paga,
                 "id": pt_d["id"], "nome": pt_d["nome"], "telefone": pt_d["telefone"] or "-",
                 "cotas": cotas, "pago": pago, "ve": ve, "saldo": saldo,
                 "status_label": status_raw.title(), "tag": tag,
             })
+        # v8.9: o administrador isento também participa do bolão
+        linha_adm = _linha_adm_isento(bd, adm_ja_listado)
+        if linha_adm:
+            self._fin_dados_full.insert(0, linha_adm)
         self._financeiro_atualizar_kpis()
         self._financeiro_filtrar()
 
@@ -5966,7 +5995,7 @@ class BolaoApp:
         n_quitado  = sum(1 for d in dados if d["tag"] == "quitado")
         n_emdia    = sum(1 for d in dados if d["tag"] == "emdia")
         n_pendente = sum(1 for d in dados if d["tag"] == "pendente")
-        self._fin_kpi_labels["total"].configure(text=str(len(dados)))
+        self._fin_kpi_labels["total"].configure(text=_texto_total_participantes(dados))
         self._fin_kpi_labels["arrecadado"].configure(text=fmt_brl(total_arrecadado))
         self._fin_kpi_labels["pendente"].configure(text=fmt_brl(total_pendente))
         self._fin_kpi_labels["status"].configure(text=f"✅{n_quitado}  🟦{n_emdia}  ⚠{n_pendente}")
@@ -6020,7 +6049,9 @@ class BolaoApp:
         tk.Label(esq, text=dados["nome"], bg="#ffffff", fg="#1d1d1f",
                  font=("Arial",10,"bold")).pack(anchor="w")
         cotas_txt = f"{fmt_cotas(dados['cotas'])} cota" + ("s" if dados["cotas"] > 1 else "")
-        tk.Label(esq, text=f"{cotas_txt} · Saldo {fmt_brl(dados['saldo'])}",
+        detalhe = ("Administrador · não paga" if pid is None
+                   else f"Saldo {fmt_brl(dados['saldo'])}")
+        tk.Label(esq, text=f"{cotas_txt} · {detalhe}",
                  bg="#ffffff", fg="#6e6e73", font=("Arial",8)).pack(anchor="w")
 
         dir_ = tk.Frame(header, bg="#ffffff"); dir_.pack(side="right")
@@ -6028,6 +6059,9 @@ class BolaoApp:
         badge.pack(side="left", padx=(0,8))
         tk.Label(badge, text=f"{icone_st} {dados['status_label']}", bg=cor_st, fg="white",
                  font=("Arial",8,"bold")).pack()
+        if pid is None:  # administrador isento: sem ficha e sem pagamento
+            header.configure(cursor="")
+            return
         btn_atalho = tk.Button(dir_, text="💳", font=("Arial",12), relief="flat", bd=0,
                                 bg="#ffffff", fg="#2196F3", activebackground="#e5e5ea",
                                 cursor="hand2",
