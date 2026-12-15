@@ -2340,6 +2340,147 @@ async function _sincronizarVitrineUmaVez() {
 }
 
 // ============================================
+// v142: CHANCES COMBINADAS (Início)
+// ============================================
+// Pedido do usuário: com mais de um bolão no mesmo sorteio, saber a chance
+// GERAL de sena/quina/quadra dos bolões juntos. É a chance de PELO MENOS UM
+// cartão de qualquer um deles acertar: a mesma conta exata do site
+// (chance-exata.js) sobre a união dos cartões. Não é a soma das chances:
+// sorteio em que dois bolões ganhariam juntos conta uma vez só.
+// Só concursos ainda não conferidos e com 2 ou mais bolões.
+const FAIXAS_CHANCE_COMBINADA = {
+    mega:       { N: 60, k: 6,  faixas: [[6, 'Sena'], [5, 'Quina'], [4, 'Quadra']] },
+    quina:      { N: 80, k: 5,  faixas: [[5, 'Quina'], [4, 'Quadra'], [3, 'Terno'], [2, 'Duque']] },
+    lotofacil:  { N: 25, k: 15, faixas: [[15, '15 pts'], [14, '14 pts'], [13, '13 pts'], [12, '12 pts'], [11, '11 pts']] },
+    diadesorte: { N: 31, k: 7,  faixas: [[7, '7 pts'], [6, '6 pts'], [5, '5 pts']] },
+    duplasena:  { N: 50, k: 6,  faixas: [[6, 'Sena'], [5, 'Quina'], [4, 'Quadra'], [3, 'Terno']], sorteios: 2 },
+};
+const NOME_LOTERIA_CHANCE = { mega: 'Mega-Sena', quina: 'Quina', lotofacil: 'Lotofácil', diadesorte: 'Dia de Sorte', duplasena: 'Dupla Sena', maismilionaria: '+Milionária' };
+const _CHANCE_ADMIN_LS = 'chanceCombinada:v1:';
+let _chanceAdminWorker = null;
+const _chanceAdminPendentes = new Map();
+let _chancesCombinadasToken = 0;
+
+// Concursos com 2+ bolões ainda não conferidos: [{ tipo, concurso, boloes: [[nome, cartões]] }]
+function gruposChanceCombinada(lista, conferidos) {
+    const porConcurso = {};
+    (lista || []).forEach(c => {
+        if (!c || !c.tipo || !c.concurso || !Array.isArray(c.numeros)) return;
+        const chave = `${c.tipo}_${String(c.concurso)}`;
+        if (conferidos && Object.prototype.hasOwnProperty.call(conferidos, chave)) return;
+        const g = porConcurso[chave] || (porConcurso[chave] = { tipo: c.tipo, concurso: String(c.concurso), boloes: {} });
+        const b = c.bolao || 'Sem Bolão';
+        (g.boloes[b] = g.boloes[b] || []).push(c.numeros.map(Number));
+    });
+    return Object.values(porConcurso)
+        .filter(g => Object.keys(g.boloes).length >= 2)
+        .map(g => ({ tipo: g.tipo, concurso: g.concurso,
+            boloes: Object.keys(g.boloes).sort((x, y) => x.localeCompare(y, 'pt-BR')).map(b => [b, g.boloes[b]]) }))
+        .sort((x, y) => x.tipo.localeCompare(y.tipo) || (+x.concurso) - (+y.concurso));
+}
+
+function _chaveChanceAdmin(jogos, N, k, alvo) {
+    const txt = `${N}|${k}|${alvo}|` + [...new Set(jogos.map(j => [...j].sort((a, b) => a - b).join(',')))].sort().join(';');
+    let h1 = 2166136261, h2 = 5381;
+    for (let i = 0; i < txt.length; i++) {
+        const c = txt.charCodeAt(i);
+        h1 = Math.imul(h1 ^ c, 16777619);
+        h2 = (Math.imul(h2, 33) + c) | 0;
+    }
+    return `${alvo}|${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}|${txt.length}`;
+}
+
+// Probabilidade de 1 sorteio (Web Worker; guarda no aparelho pela chave dos cartões).
+function _chanceExataAdmin(jogos, N, k, alvo) {
+    const chave = _chaveChanceAdmin(jogos, N, k, alvo);
+    try {
+        const v = localStorage.getItem(_CHANCE_ADMIN_LS + chave);
+        if (v !== null && v !== '' && isFinite(+v)) return Promise.resolve(+v);
+    } catch (e) { /* modo privado */ }
+    if (_chanceAdminPendentes.has(chave)) return _chanceAdminPendentes.get(chave).promessa;
+    let resolver;
+    const promessa = new Promise(r => { resolver = r; });
+    _chanceAdminPendentes.set(chave, { promessa, resolver, args: [jogos, N, k, alvo] });
+    const concluir = (ch, p) => {
+        const pend = _chanceAdminPendentes.get(ch);
+        _chanceAdminPendentes.delete(ch);
+        try { localStorage.setItem(_CHANCE_ADMIN_LS + ch, String(p)); } catch (e) { /* cheio */ }
+        if (pend) pend.resolver(p);
+    };
+    const naThreadPrincipal = ch => setTimeout(() => {
+        const pend = _chanceAdminPendentes.get(ch);
+        if (pend) concluir(ch, chanceExataUmSorteio(...pend.args));
+    }, 30);
+    try {
+        if (typeof Worker === 'undefined') throw new Error('sem worker');
+        if (!_chanceAdminWorker) {
+            const src = `${_pc32.toString()}\n${chanceExataUmSorteio.toString()}\n` +
+                'onmessage = function (e) { var d = e.data; postMessage({ chave: d.chave, p: chanceExataUmSorteio(d.jogos, d.N, d.k, d.alvo) }); };';
+            _chanceAdminWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+            _chanceAdminWorker.onmessage = e => concluir(e.data.chave, e.data.p);
+            _chanceAdminWorker.onerror = () => {
+                _chanceAdminWorker = null;
+                for (const ch of _chanceAdminPendentes.keys()) naThreadPrincipal(ch);
+            };
+        }
+        _chanceAdminWorker.postMessage({ chave, jogos, N, k, alvo });
+    } catch (e) {
+        naThreadPrincipal(chave);
+    }
+    return promessa;
+}
+
+function formatarChanceAdmin(p) {
+    if (p === null || p === undefined) return '<span class="cc-calc">calculando…</span>';
+    if (p <= 0) return '0%';
+    const pct = p * 100;
+    const txt = pct >= 1 ? pct.toFixed(1) : pct >= 0.01 ? pct.toFixed(2) : pct >= 0.0001 ? pct.toFixed(4) : pct.toExponential(1);
+    const umEm = Math.round(1 / p);
+    return `${txt.replace('.', ',')}%<small>${p < 0.5 ? `1 em ${umEm.toLocaleString('pt-BR')}` : '&nbsp;'}</small>`;
+}
+
+async function carregarChancesCombinadas() {
+    const box = document.getElementById('chancesCombinadas');
+    if (!box) return;
+    const token = ++_chancesCombinadasToken;
+    let conferidos = {};
+    try { conferidos = await _lerDatasConferidos(); } catch (e) { console.warn('Chances combinadas: resultados não lidos', e); }
+    if (token !== _chancesCombinadasToken) return;
+    const grupos = gruposChanceCombinada(cartoes, conferidos);
+    if (!grupos.length) { box.innerHTML = ''; return; }
+    const tarefas = [];
+    const cartoesHtml = grupos.map((g, gi) => {
+        const cfg = FAIXAS_CHANCE_COMBINADA[g.tipo];
+        const titulo = `${NOME_LOTERIA_CHANCE[g.tipo] || g.tipo} · concurso ${escapeHtml(g.concurso)}`;
+        if (!cfg) {
+            return `<div class="cc-concurso"><div class="cc-titulo">${titulo}</div>
+                <div class="acessos-nota">${g.boloes.length} bolões. A chance da +Milionária depende também dos trevos e não é calculada aqui.</div></div>`;
+        }
+        const linhas = g.boloes.map(([nome, jogos]) => ({ nome, jogos, total: false }));
+        linhas.push({ nome: `Todos juntos (${g.boloes.length} bolões)`, jogos: [].concat(...g.boloes.map(b => b[1])), total: true });
+        const corpo = linhas.map((l, li) => `<tr class="${l.total ? 'cc-total' : ''}"><td>${escapeHtml(l.nome)}<small>${l.jogos.length} cartões</small></td>${
+            cfg.faixas.map(([alvo], fi) => {
+                const id = `cc_${gi}_${li}_${fi}`;
+                tarefas.push({ id, jogos: l.jogos, alvo, cfg, total: l.total });
+                return `<td id="${id}">${formatarChanceAdmin(null)}</td>`;
+            }).join('')}</tr>`).join('');
+        return `<div class="cc-concurso"><div class="cc-titulo">${titulo}</div>
+            <div class="cc-tabela-wrap"><table class="cc-tabela"><tr><th>Bolão</th>${cfg.faixas.map(([alvo, nome]) => `<th>${nome}${alvo < cfg.k ? ' ou +' : ''}</th>`).join('')}</tr>${corpo}</table></div></div>`;
+    }).join('');
+    box.innerHTML = `<div class="atencao-titulo">🎯 Chances combinadas (mais de um bolão no mesmo sorteio)</div>${cartoesHtml}
+        <div class="acessos-nota">Chance de pelo menos um cartão acertar a faixa (ou mais), conta exata igual à do site. "Todos juntos" não é a soma das linhas: quando dois bolões acertariam no mesmo sorteio, conta uma vez só.${grupos.some(g => g.tipo === 'duplasena') ? ' Dupla Sena: considera os 2 sorteios do concurso.' : ''}</div>`;
+    // "Todos juntos" primeiro (é o número pedido), depois cada bolão.
+    tarefas.sort((x, y) => (y.total - x.total));
+    for (const t of tarefas) {
+        const p1 = await _chanceExataAdmin(t.jogos, t.cfg.N, t.cfg.k, t.alvo);
+        if (token !== _chancesCombinadasToken) return;
+        const p = t.cfg.sorteios === 2 ? 1 - (1 - p1) ** 2 : p1;
+        const el = document.getElementById(t.id);
+        if (el) el.innerHTML = formatarChanceAdmin(p);
+    }
+}
+
+// ============================================
 // v140: ACESSOS AO SITE PÚBLICO
 // ============================================
 // O site grava em visitas_site/{AAAA-MM-DD} só contadores (total, por hora
@@ -2454,6 +2595,8 @@ async function carregarDadosAdmin() {
         showToast('✅ Dados carregados!', 'success');
         // v140: pacotes da vitrine do site público, depois de tudo na tela.
         agendarVitrine(1500);
+        // v142: chances combinadas no Início (conta pesada: Web Worker)
+        setTimeout(() => carregarChancesCombinadas(), 2500);
 
     } catch (error) {
         console.error('Erro:', error);

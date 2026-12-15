@@ -267,6 +267,16 @@
         .acessos-coluna { width: 100%; height: 60px; display: flex; align-items: flex-end; background: var(--cor-borda); border-radius: 4px; overflow: hidden; }
         .acessos-coluna > div { width: 100%; background: var(--cor-primaria); min-height: 2px; }
         .acessos-dia small { font-weight: 700; color: var(--cor-texto); }
+        .cc-concurso { display: flex; flex-direction: column; gap: 6px; }
+        .cc-titulo { font-weight: 700; color: var(--cor-texto); }
+        .cc-tabela-wrap { overflow-x: auto; }
+        .cc-tabela { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--cor-card, #fff); border: 1px solid var(--cor-borda); border-radius: 8px; }
+        .cc-tabela th { text-align: right; padding: 6px 8px; font-size: 11px; color: var(--cor-texto-sec); text-transform: uppercase; border-bottom: 1px solid var(--cor-borda); white-space: nowrap; }
+        .cc-tabela th:first-child, .cc-tabela td:first-child { text-align: left; }
+        .cc-tabela td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--cor-borda); font-weight: 700; color: var(--cor-texto); white-space: nowrap; }
+        .cc-tabela td small { display: block; font-size: 10px; font-weight: 400; color: var(--cor-texto-sec); }
+        .cc-tabela tr.cc-total td { background: rgba(0,113,227,.08); color: var(--cor-primaria); border-bottom: none; }
+        .cc-calc { font-weight: 400; color: var(--cor-texto-sec); font-size: 12px; }
         .acessos-nota { font-size: 12px; color: var(--cor-texto-sec); }
         .acessos-alerta { padding: 8px 12px; border-left: 4px solid #f59e0b; background: rgba(245,158,11,.12); border-radius: 6px; font-weight: 700; }
         .atencao-inicio .atencao-ok { padding: 10px 14px; border: 1px solid var(--cor-borda); border-left: 4px solid var(--cor-sucesso, #22c55e);
@@ -1554,7 +1564,7 @@
     <!-- TOP BAR -->
     <!-- ============================================ -->
     <div class="top-bar">
-        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v141</span></div>
+        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v142</span></div>
         <div class="stats">
             <div class="stat" id="bootProgress" style="display:none;">⏳ Carregando… 0%</div>
             <div class="stat" id="totalCartoes">📊 0 cartões</div>
@@ -1657,6 +1667,8 @@
         <div id="atencaoInicio" class="atencao-inicio"></div>
         <!-- v140: acessos ao site público (visitas_site) -->
         <div id="acessosSite" class="acessos-site"></div>
+        <!-- v142: chances combinadas de bolões do mesmo sorteio -->
+        <div id="chancesCombinadas" class="acessos-site"></div>
 
         <div style="display:flex; align-items:center; gap:8px; background: var(--cor-fundo); border:1px solid var(--cor-borda); border-radius: var(--raio); padding:10px 14px; margin-bottom:18px; font-size:12px; color: var(--cor-texto-sec);">
             🔒 <span><strong style="color: var(--cor-texto);">Dados confidenciais</strong> — informações financeiras e de participantes protegidas, com acesso restrito a este painel.</span>
@@ -2618,6 +2630,7 @@
     <script src="firebase-config.js"></script>
     <script src="app-check-config.js"></script>
     <script src="vitrine-codec.js"></script>
+    <script src="chance-exata.js"></script>
     <script src="admin.js"></script>
 
     <!-- Navegação (v136): menu de 6 itens + sub-abas -->
