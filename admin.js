@@ -3005,6 +3005,8 @@ function exibirCartoesAdmin() {
         ? `${cartoesFiltrados.length} ${cartoesFiltrados.length === 1 ? 'cartão encontrado' : 'cartões encontrados'}`
         : '';
 
+    _cartoesListados = cartoesFiltrados.slice();
+
     const ordenarPor = document.getElementById('ordenarPorLista')?.value || 'data_desc';
     switch(ordenarPor) {
         case 'concurso_desc': cartoesFiltrados.sort((a,b) => (b.concurso||0) - (a.concurso||0)); break;
@@ -4339,6 +4341,148 @@ function atualizarContadorSelecionados() {
 // ============================================
 // ALTERAR TIPO DE PARTICIPAÇÃO EM LOTE
 // ============================================
+// ============================================
+// v144: ALTERAR O BOLÃO DE CARTÕES JÁ CADASTRADOS
+// ============================================
+// Pedido do usuário: cadastrou cartões no bolão "Mega da Virada Cotas" mas
+// era "Mega da Virada 2026 Cotas". Age nos cartões SELECIONADOS ou, sem
+// seleção, em TODOS os cartões da lista filtrada na tela. Só muda o campo
+// `bolao` -- as cotas (gerencial_cotas) acham o cartão pelos números, não
+// pelo nome, e acertos/resultados são calculados na hora a partir do
+// cartão; o índice público e a vitrine são republicados (cartoesMudaram).
+var _cartoesListados = [];
+
+// Puro/testável: quais cartões mudam, quais já estão no destino e quais
+// ficariam repetidos no bolão de destino (mesma loteria, concurso e jogo).
+function planejarTrocaBolao(todos, alvos, novoNome) {
+    const destino = _nomeBolao(novoNome);
+    const idsAlvo = new Set(alvos.map(c => c.id));
+    const ocupadas = new Map();
+    for (const c of todos || []) {
+        if (idsAlvo.has(c.id) || _nomeBolao(c.bolao) !== destino) continue;
+        ocupadas.set(`${c.tipo || 'mega'}|${c.concurso}|${_chaveCartaoGerencial(c)}`, c.id);
+    }
+    const mover = [], jaNoDestino = [], repetidos = [];
+    for (const c of alvos) {
+        if (_nomeBolao(c.bolao) === destino) { jaNoDestino.push(c.id); continue; }
+        const k = `${c.tipo || 'mega'}|${c.concurso}|${_chaveCartaoGerencial(c)}`;
+        if (ocupadas.has(k)) { repetidos.push({ id: c.id, igualA: ocupadas.get(k) }); continue; }
+        ocupadas.set(k, c.id);
+        mover.push(c.id);
+    }
+    return { destino, mover, jaNoDestino, repetidos };
+}
+
+function _alvosTrocaBolao() {
+    const marcados = [...document.querySelectorAll('.checkbox-cartao:checked')].map(cb => cb.dataset.id);
+    if (marcados.length) {
+        const ids = new Set(marcados);
+        return { alvos: cartoes.filter(c => ids.has(c.id)), origem: 'selecionados' };
+    }
+    return { alvos: _cartoesListados.slice(), origem: 'filtro' };
+}
+
+function abrirModalAlterarBolao() {
+    const { alvos, origem } = _alvosTrocaBolao();
+    if (!alvos.length) {
+        showToast('⚠️ Nenhum cartão na lista — filtre o concurso/bolão ou selecione cartões', 'warning');
+        return;
+    }
+    const contagem = {};
+    alvos.forEach(c => {
+        const k = `${_nomeBolao(c.bolao)} · concurso ${c.concurso}`;
+        contagem[k] = (contagem[k] || 0) + 1;
+    });
+    const deOnde = Object.entries(contagem).sort((a, b) => b[1] - a[1])
+        .map(([k, n]) => `<div>• ${escapeHtml(k)}: <b>${n}</b></div>`).join('');
+    const nomes = [...new Set([
+        ...cartoes.filter(c => (c.tipo || 'mega') === loteriaAdmin).map(c => _nomeBolao(c.bolao)),
+        ...(boloes || []).map(b => b.titulo).filter(Boolean),
+    ])].sort((a, b) => a.localeCompare(b));
+    const titulos = new Set((boloes || []).map(b => b.titulo).filter(Boolean));
+
+    let modal = document.getElementById('modalAlterarBolao');
+    if (modal) modal.remove();
+    modal = document.createElement('div');
+    modal.id = 'modalAlterarBolao';
+    modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.8); z-index:10001; display:flex; justify-content:center; align-items:flex-start; padding:20px; overflow-y:auto;';
+    modal.innerHTML = `
+        <div style="background:white; border-radius:20px; max-width:440px; width:100%; padding:22px; margin-top:10px;">
+            <div style="font-weight:bold; font-size:18px; margin-bottom:6px;">🏷️ ALTERAR BOLÃO</div>
+            <div style="font-size:13px; color:#475569; margin-bottom:10px;">
+                ${alvos.length} cartão(ões) ${origem === 'selecionados' ? 'selecionado(s)' : 'da lista filtrada na tela'}:
+                <div style="margin-top:4px;">${deOnde}</div>
+            </div>
+            <label style="font-size:13px; font-weight:600;">Novo nome do bolão</label>
+            <input id="novoNomeBolao" list="listaNomesBolao" class="form-control" autocomplete="off" style="width:100%; font-size:16px; margin:4px 0 6px;">
+            <datalist id="listaNomesBolao">${nomes.map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist>
+            <div id="avisoTrocaBolao" style="font-size:12.5px; min-height:34px; margin-bottom:12px;"></div>
+            <button id="btnConfirmarTrocaBolao" disabled style="width:100%; padding:13px; background:#0071e3; color:white; border:none; border-radius:12px; font-weight:bold; font-size:15px; cursor:pointer; opacity:.5;">Alterar</button>
+            <button id="btnCancelarTrocaBolao" style="width:100%; padding:10px; background:transparent; color:#64748b; border:none; font-size:13px; cursor:pointer;">Cancelar</button>
+        </div>`;
+    document.body.appendChild(modal);
+
+    const input = document.getElementById('novoNomeBolao');
+    const aviso = document.getElementById('avisoTrocaBolao');
+    const btn = document.getElementById('btnConfirmarTrocaBolao');
+    let plano = null;
+    const avaliar = () => {
+        const nome = input.value.trim();
+        plano = nome ? planejarTrocaBolao(cartoes, alvos, nome) : null;
+        const ok = !!(plano && plano.mover.length && !plano.repetidos.length);
+        btn.disabled = !ok;
+        btn.style.opacity = ok ? '1' : '.5';
+        if (!plano) { aviso.innerHTML = ''; return; }
+        const partes = [];
+        if (plano.mover.length) partes.push(`✅ ${plano.mover.length} cartão(ões) vão para <b>${escapeHtml(plano.destino)}</b>.`);
+        if (plano.jaNoDestino.length) partes.push(`${plano.jaNoDestino.length} já estão nesse bolão (ficam como estão).`);
+        if (plano.repetidos.length) partes.push(`<span style="color:#b91c1c;">❌ ${plano.repetidos.length} cartão(ões) já existem iguais em ${escapeHtml(plano.destino)} (mesmo concurso e jogo) — exclua os repetidos antes (🔍 Verificar duplicados).</span>`);
+        if (plano.mover.length && !titulos.has(plano.destino)) partes.push(`<span style="color:#b45309;">⚠️ Nenhum bolão de participantes tem esse título exato — o link de cartões do bolão usa o nome igual ao título.</span>`);
+        if (!plano.mover.length && !plano.repetidos.length) partes.push('Nada a alterar.');
+        aviso.innerHTML = partes.join('<br>');
+    };
+    input.oninput = avaliar;
+    btn.onclick = () => { if (plano && !btn.disabled) aplicarTrocaBolao(plano, modal); };
+    document.getElementById('btnCancelarTrocaBolao').onclick = () => modal.remove();
+    modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+    setTimeout(() => input.focus(), 50);
+}
+
+async function aplicarTrocaBolao(plano, modal) {
+    if (modal) modal.remove();
+    const agora = new Date().toISOString();
+    const campos = { bolao: plano.destino, admin: true, dataAtualizacao: agora };
+    showLoading(`Alterando o bolão de ${plano.mover.length} cartão(ões)...`);
+    let feitos = 0, erro = null;
+    try {
+        for (let i = 0; i < plano.mover.length; i += 400) {
+            const lote = db.batch();
+            const ids = plano.mover.slice(i, i + 400);
+            ids.forEach(id => lote.update(db.collection('cartoes').doc(id), campos));
+            await lote.commit();
+            ids.forEach(id => {
+                const idx = cartoes.findIndex(c => c.id === id);
+                if (idx !== -1) cartoes[idx] = { ...cartoes[idx], ...campos };
+            });
+            feitos += ids.length;
+        }
+    } catch (e) {
+        console.error('Erro ao alterar bolão:', e);
+        erro = e;
+    }
+    hideLoading();
+    if (feitos) {
+        _consCache = { loteria: null, resultados: {}, grupos: [] };
+        carregarBoloesFiltro();
+        const sel = document.getElementById('filtroBolaoLista');
+        if (sel && [...sel.options].some(o => o.value === plano.destino)) sel.value = plano.destino;
+        atualizarUIComCartoesLocais();
+        try { await cartoesMudaram(); } catch (e) { console.warn('Índice público não republicado:', e); }
+    }
+    if (erro) showToast(`⚠️ ${feitos} de ${plano.mover.length} alterados — erro: ${erro.message}. Recarregue e tente de novo para os que faltaram.`, 'error');
+    else showToast(`✅ ${feitos} cartão(ões) agora no bolão "${plano.destino}" — admin e site público`, 'success');
+}
+
 function abrirModalAlterarTipo() {
     const selecionados = document.querySelectorAll('.checkbox-cartao:checked');
     if (selecionados.length === 0) {
@@ -7524,6 +7668,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnRecarregarLista) btnRecarregarLista.onclick = carregarDadosAdmin;
     if (btnExcluirSelecionados) btnExcluirSelecionados.onclick = excluirSelecionados;
     if (btnAlterarTipo) btnAlterarTipo.onclick = abrirModalAlterarTipo;
+    const btnAlterarBolao = document.getElementById('btnAlterarBolao');
+    if (btnAlterarBolao) btnAlterarBolao.onclick = abrirModalAlterarBolao;
     if (btnSalvarPix) btnSalvarPix.onclick = salvarPixConfig;
     const btnSalvarLimiteAlerta = document.getElementById('btnSalvarLimiteAlerta');
     if (btnSalvarLimiteAlerta) btnSalvarLimiteAlerta.onclick = salvarLimiteAlertaSaldoBaixo;
