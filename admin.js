@@ -7403,7 +7403,12 @@ function alternarItensOtimizador(id, btn) {
             // +Milionária grava 'trevos' (ver _extrair_itens_cotas no app
             // desktop); aditivo, não muda nada pras outras 3 loterias.
             const trevosTxt = item.trevos != null ? ` + ${item.trevos} trevos` : '';
-            const desc = item.cotas != null
+            // v143: +Milionária concentrada (Radar de Cotas v116) -- qtd =
+            // nº de bolões DIFERENTES, 1 cota em cada; texto na ordem do
+            // site da lotérica (apostas · dezenas · trevos).
+            const desc = item.boloes_diferentes
+                ? `${item.qtd} ${item.qtd === 1 ? 'bolão' : 'bolões diferentes'} (1 cota em cada) · ${item.cartoes} apostas · ${item.numeros} dezenas · ${item.trevos} trevos · de ${item.cotas} cotas · ≈ R$ ${Number(item.preco).toFixed(2)}/cota`
+                : item.cotas != null
                 ? `${item.qtd}x ${item.numeros} números${trevosTxt} · ${item.cartoes} cartões · ${item.cotas} cotas · R$ ${Number(item.preco).toFixed(2)}/cota`
                 : `${item.qtd}x aposta de ${item.numeros} números${trevosTxt} · R$ ${Number(item.preco).toFixed(2)}/aposta`;
             const marcado = item.marcado ? '✅' : '⬜';
