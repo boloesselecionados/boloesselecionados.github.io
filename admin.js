@@ -1028,6 +1028,8 @@ function parsearComprovanteCaixa(texto, opts = {}) {
         mesesSorte: [],  // só Dia de Sorte preenche — mesesSorte[i] casa com jogos[i]
         cotasRecibo: null,  // v122: { nossas, total, numero } — "PARTICIPA COM 01 COTA DO TOTAL DE 35 COTAS" / "Cota: 3/35"
         loterica: null,  // v123: "Código E. Lotérico: 21.019334-4" (o recibo não traz o nome)
+        dataAposta: null, horaAposta: null,  // v145: "Data da aposta: 08/09/2026" / "Hora da aposta: 21:46:47"
+        dataCompra: null, horaCompra: null,  // v145: "Data da compra: 10/09/2026" / "Hora da compra: 19:43:32"
         validacao: [],
         divergencias: []
     };
@@ -1098,6 +1100,13 @@ function parsearComprovanteCaixa(texto, opts = {}) {
     // código; o nome o admin informa 1 vez (gerencial_lotericas).
     const mLot = t.match(/C[oó]d(?:igo)?\.?\s*E\.?\s*Lot[eé]rico\s*:?\s*(\d[\d.\-\/]*\d)/i);
     if (mLot) resultado.loterica = mLot[1];
+    // v145: data/hora da aposta e da compra — pra achar o cartão premiado
+    // no site da Caixa (filtro por data/hora) sem misturar os bolões.
+    const pegar = re => (t.match(re) || [])[1] || null;
+    resultado.dataAposta = pegar(/Data\s+da\s+aposta\s*:\s*(\d{2}\/\d{2}\/\d{4})/i);
+    resultado.horaAposta = pegar(/Hora\s+da\s+aposta\s*:\s*(\d{2}:\d{2}(?::\d{2})?)/i);
+    resultado.dataCompra = pegar(/Data\s+da\s+compra\s*:\s*(\d{2}\/\d{2}\/\d{4})/i);
+    resultado.horaCompra = pegar(/Hora\s+da\s+compra\s*:\s*(\d{2}:\d{2}(?::\d{2})?)/i);
 
     // Jogos: de preferência os já extraídos por posição (jogosPreExtraidos,
     // ver extrairJogosDeItensPosicionados) — o único jeito confiável de
@@ -1447,6 +1456,27 @@ function setOverrideImportPdf(idx, valor) {
     renderImportacaoPdf();
 }
 
+// v145: dados do recibo gravados em cada cartão (campo "recibo", só admin
+// lê a coleção cartoes). null se o recibo não trouxe nenhuma data.
+function dadosReciboCartao(r) {
+    if (!r || !(r.dataAposta || r.dataCompra)) return null;
+    const rec = {};
+    ['dataAposta', 'horaAposta', 'dataCompra', 'horaCompra', 'loterica'].forEach(k => { if (r[k]) rec[k] = r[k]; });
+    if (r.cotasRecibo && r.cotasRecibo.numero) rec.cota = `${r.cotasRecibo.numero}/${r.cotasRecibo.total}`;
+    else if (r.cotasRecibo && r.cotasRecibo.total) rec.cota = `${r.cotasRecibo.nossas} de ${r.cotasRecibo.total}`;
+    return rec;
+}
+
+// Chave ordenável "aaaammdd hhmmss" (compra; sem compra, a aposta).
+function _chaveDataRecibo(rec, campo = null) {
+    if (!rec) return '';
+    const d = campo ? rec['data' + campo] : (rec.dataCompra || rec.dataAposta);
+    const h = campo ? rec['hora' + campo] : (rec.dataCompra ? rec.horaCompra : rec.horaAposta);
+    const m = String(d || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (!m) return '';
+    return `${m[3]}${m[2]}${m[1]} ${String(h || '').replace(/:/g, '').padEnd(6, '0')}`;
+}
+
 async function confirmarImportacaoPdf() {
     const cfg = _importConfigAtual();
     if (!cfg.concurso || !cfg.bolao) { showToast('⚠️ Informe concurso e bolão.', 'warning'); return; }
@@ -1460,9 +1490,10 @@ async function confirmarImportacaoPdf() {
         if (r.status !== 'ok') continue;
         if (r.divergencias.length > 0 && !item.override) continue;
         const chavesRecibo = [];
+        const recibo = dadosReciboCartao(r);  // v145
         r.validacao.forEach(v => {
             if (!v.ok) return;
-            aGravar.push({ numeros: v.jogo, trevos: v.trevo, mesSorte: v.mesSorte });
+            aGravar.push({ numeros: v.jogo, trevos: v.trevo, mesSorte: v.mesSorte, recibo });
             chavesRecibo.push(_chaveCartaoGerencial({ numeros: v.jogo, trevos: v.trevo, mesSorte: v.mesSorte }));
         });
         if (r.cotasRecibo && chavesRecibo.length) recibos.push({ chaves: chavesRecibo, cotas: r.cotasRecibo, loterica: r.loterica });
@@ -1482,6 +1513,7 @@ async function confirmarImportacaoPdf() {
     // inclui trevos na chave — mesmos números com trevos diferentes é
     // aposta diferente, não duplicado (mesma lógica de existeCartaoDuplicado).
     const chavesExistentes = new Set();
+    const semRecibo = new Map();  // v145: chave → id do cartão já existente SEM data do recibo
     try {
         const snapshotExistentes = await db.collection('cartoes')
             .where('tipo', '==', cfg.loteria)
@@ -1493,20 +1525,34 @@ async function confirmarImportacaoPdf() {
             if (d.numeros) {
                 const chaveT = d.trevos ? '|' + d.trevos.slice().sort((a, b) => a - b).join(',') : '';
                 const chaveM = d.mesSorte ? '|m' + d.mesSorte : '';
-                chavesExistentes.add(d.numeros.slice().sort((a, b) => a - b).join(',') + chaveT + chaveM);
+                const ch = d.numeros.slice().sort((a, b) => a - b).join(',') + chaveT + chaveM;
+                chavesExistentes.add(ch);
+                if (!d.recibo) semRecibo.set(ch, doc.id);
             }
         });
     } catch (e) {
         console.error('Erro ao checar cartões existentes:', e);
     }
 
-    let ok = 0, dup = 0, erro = 0;
-    for (const { numeros: numerosBrutos, trevos: trevosBrutos, mesSorte } of aGravar) {
+    let ok = 0, dup = 0, erro = 0, datados = 0;
+    for (const { numeros: numerosBrutos, trevos: trevosBrutos, mesSorte, recibo } of aGravar) {
         const numeros = [...numerosBrutos].sort((a, b) => a - b);
         const trevos = trevosBrutos ? [...trevosBrutos].sort((a, b) => a - b) : null;
         const chave = numeros.join(',') + (trevos ? '|' + trevos.join(',') : '') + (mesSorte ? '|m' + mesSorte : '');
         try {
-            if (chavesExistentes.has(chave)) { dup++; continue; }
+            if (chavesExistentes.has(chave)) {
+                dup++;
+                // v145: reimportar o PDF completa a data/hora de cartões antigos
+                const idAntigo = semRecibo.get(chave);
+                if (recibo && idAntigo) {
+                    await db.collection('cartoes').doc(idAntigo).update({ recibo });
+                    const local = cartoes.find(c => c.id === idAntigo);
+                    if (local) local.recibo = recibo;
+                    semRecibo.delete(chave);
+                    datados++;
+                }
+                continue;
+            }
             const novoCartao = {
                 concurso: cfg.concurso,
                 bolao: cfg.bolao,
@@ -1520,6 +1566,7 @@ async function confirmarImportacaoPdf() {
             };
             if (trevos) novoCartao.trevos = trevos;
             if (mesSorte) novoCartao.mesSorte = mesSorte;
+            if (recibo) novoCartao.recibo = recibo;  // v145
             const docRef = await db.collection('cartoes').add(novoCartao);
             cartoes.push({ id: docRef.id, ...novoCartao });
             chavesExistentes.add(chave);
@@ -1538,7 +1585,7 @@ async function confirmarImportacaoPdf() {
     }
     hideLoading();
     if (ok > 0) cartoesMudaram();
-    showToast(`✅ ${ok} cadastrado(s)` + (dup ? ` · ${dup} já existia(m)` : '') + (gruposOk ? ` · cotas de ${gruposOk} recibo(s) registradas` : '') + (erro ? ` · ${erro} com erro` : ''), erro ? 'warning' : 'success');
+    showToast(`✅ ${ok} cadastrado(s)` + (dup ? ` · ${dup} já existia(m)` : '') + (datados ? ` · data/hora completada em ${datados}` : '') + (gruposOk ? ` · cotas de ${gruposOk} recibo(s) registradas` : '') + (erro ? ` · ${erro} com erro` : ''), erro ? 'warning' : 'success');
 
     pdfImportEstado = [];
     const inp = document.getElementById('pdfImportInput');
@@ -3058,8 +3105,9 @@ function exibirCartoesAdmin() {
                             </div>
                         </div>
                         <div style="font-size:12px; color:#666; margin:5px 0;">
-                            Concurso ${cartao.concurso} | Bolão: ${escapeHtml(cartao.bolao || 'Sem Bolão')} | 📅 ${dataFormatada}
+                            Concurso ${cartao.concurso} | Bolão: ${escapeHtml(cartao.bolao || 'Sem Bolão')} | 📅 cadastrado ${dataFormatada}
                         </div>
+                        ${linhaReciboHtml(cartao.recibo)}
                         <div class="numeros-cartao-lista">
                             ${cartao.numeros.map(n => `<span class="numero-cartao-badge${busca.numeros.has(n) ? ' numero-buscado' : ''}">${n.toString().padStart(2,'0')}</span>`).join('')}
                         </div>
@@ -3105,6 +3153,13 @@ function exibirCartoesAdmin() {
     // cartões mais recentes — evita qualquer corrida com o carregamento
     // inicial (ver carregarBoloesSelectPremiacoes).
     carregarBoloesSelectPremiacoes();
+}
+
+// v145: data/hora do recibo da Caixa (aposta e compra) num cartão.
+function linhaReciboHtml(rec) {
+    if (!rec) return `<div class="rec-linha rec-falta">🧾 sem data/hora do recibo — reimporte o PDF para completar</div>`;
+    const dh = (d, h) => d ? `<strong>${escapeHtml(d)}</strong>${h ? ` às <strong>${escapeHtml(h)}</strong>` : ''}` : '—';
+    return `<div class="rec-linha">🧾 Aposta ${dh(rec.dataAposta, rec.horaAposta)} · Compra ${dh(rec.dataCompra, rec.horaCompra)}${rec.cota ? ` · cota ${escapeHtml(rec.cota)}` : ''}${rec.manual ? ' · <em>informada à mão</em>' : ''}</div>`;
 }
 
 // ============================================
@@ -9188,7 +9243,7 @@ function _mapaFracaoCotas(grupos, loteria, concurso) {
     for (const g of grupos || []) {
         if (g.loteria !== loteria || String(g.concurso) !== String(concurso) || !(g.cotasTotal > 0)) continue;
         const nossas = Object.values(g.recibos || {}).reduce((s, v) => s + (Number(v) || 0), 0);
-        for (const ch of g.chaves || []) mapa.set(ch, { nossas, total: g.cotasTotal, fracao: nossas / g.cotasTotal });
+        for (const ch of g.chaves || []) mapa.set(ch, { nossas, total: g.cotasTotal, fracao: nossas / g.cotasTotal, loterica: g.loterica || null });
     }
     return mapa;
 }
@@ -9201,6 +9256,7 @@ function consolidarConcurso(loteria, cartoesConcurso, res, faixasRateio, grupos,
     const porBolao = new Map();
     const novoResumo = nome => ({ nome, cartoes: 0, melhor: null, faixas: {}, bruto: 0, nossa: 0, semCota: [], valorIndisponivel: false, melhorCartao: null });
     const total = novoResumo('TOTAL');
+    const premiados = [];  // v145: cada cartão que paga algo (pra resgatar na Caixa)
     for (const c of cartoesConcurso) {
         const nome = _nomeBolao(c.bolao);
         if (!porBolao.has(nome)) porBolao.set(nome, novoResumo(nome));
@@ -9217,6 +9273,13 @@ function consolidarConcurso(loteria, cartoesConcurso, res, faixasRateio, grupos,
         }
         const ehCota = c.tipoParticipacao === 'cota';
         const fr = ehCota ? fracoes.get(_chaveCartaoGerencial(c)) : { fracao: 1 };
+        if (Object.keys(qtds).length) {
+            const premios = faixas.filter(f => qtds[f.faixa]).map(f => ({ rotulo: f.rotulo, qtd: qtds[f.faixa], valor: f.valor }));
+            premiados.push({
+                cartao: c, bolao: nome, melhor, premios, bruto: Math.round(bruto * 100) / 100,
+                loterica: (c.recibo && c.recibo.loterica) || (fr && fr.loterica) || null
+            });
+        }
         for (const r of [b, total]) {
             r.cartoes++;
             if (!r.melhor || melhor.ordem > r.melhor.ordem) { r.melhor = melhor; r.melhorCartao = c; }
@@ -9229,7 +9292,13 @@ function consolidarConcurso(loteria, cartoesConcurso, res, faixasRateio, grupos,
     const arred = r => { r.bruto = Math.round(r.bruto * 100) / 100; r.nossa = Math.round(r.nossa * 100) / 100; return r; };
     const boloes = [...porBolao.values()].map(arred)
         .sort((x, y) => (y.melhor ? y.melhor.ordem : -1) - (x.melhor ? x.melhor.ordem : -1) || y.nossa - x.nossa || y.bruto - x.bruto || x.nome.localeCompare(y.nome, 'pt-BR'));
-    return { faixas, boloes, total: arred(total) };
+    // v145: agrupados por bolão (mesma ordem do ranking) e, dentro do
+    // bolão, pela data/hora da compra — sem data vão pro fim.
+    const ordemBolao = new Map(boloes.map((b, i) => [b.nome, i]));
+    premiados.sort((x, y) => (ordemBolao.get(x.bolao) - ordemBolao.get(y.bolao))
+        || (() => { const a = _chaveDataRecibo(x.cartao.recibo) || '~', b = _chaveDataRecibo(y.cartao.recibo) || '~'; return a < b ? -1 : a > b ? 1 : 0; })()
+        || (y.melhor.ordem - x.melhor.ordem));
+    return { faixas, boloes, total: arred(total), premiados };
 }
 
 // ---------------- Tela ----------------
@@ -9263,7 +9332,10 @@ async function abrirConsolidado(recarregar = false) {
             console.error('Erro ao carregar a conferência consolidada:', e);
             showToast('❌ Não consegui carregar: ' + e.message, 'error');
         }
-        _consCache = { loteria, resultados, grupos };
+        const nomesLot = {};  // v145: nome das lotéricas no painel de premiados
+        try { (await db.collection('gerencial_lotericas').get()).forEach(d => { nomesLot[d.id] = (d.data() || {}).nome || ''; }); }
+        catch (e) { console.warn('Nomes das lotéricas não carregados:', e); }
+        _consCache = { loteria, resultados, grupos, nomesLot };
     }
     const concursos = [...new Set(cartoes.filter(c => c.tipo === loteria).map(c => c.concurso))].filter(Boolean)
         .sort((x, y) => parseInt(y, 10) - parseInt(x, 10));
@@ -9337,6 +9409,7 @@ async function _consRenderizar() {
                 <button type="button" class="btn btn-success btn-sm" id="btnConsCopiar">📱 Copiar resumo</button>
             </div>
         </div>
+        ${painelPremiadosHtml(loteria, res, r, _consCache.nomesLot || {})}
         ${r.boloes.map((b, i) => `
             <div class="cons-bolao${i === 0 && b.melhor && b.melhor.pontos > 0 ? ' campeao' : ''}">
                 <div class="cons-bolao-cab">
@@ -9365,6 +9438,117 @@ async function _consRenderizar() {
         btn.textContent = abrir ? '🙈 Ocultar' : '🔎 Ver melhor cartão';
     });
     cont.querySelectorAll('[data-cons-cotas]').forEach(btn => btn.onclick = () => _consInformarCotas(loteria, concurso, r.boloes[Number(btn.dataset.consCotas)]));
+    cont.querySelectorAll('[data-prem-data]').forEach(btn => btn.onclick = () => informarDataReciboManual(btn.dataset.premData));
+    const btnCopPrem = document.getElementById('btnPremCopiar');
+    if (btnCopPrem) btnCopPrem.onclick = () => _copiarListaPremiados(loteria, concurso, r, _consCache.nomesLot || {});
+}
+
+// v145: painel "cartões premiados — para resgatar na Caixa". Letra grande,
+// 1 bloco por bolão, cartões em ordem de data/hora da compra.
+function painelPremiadosHtml(loteria, res, r, nomesLot) {
+    const lista = r.premiados || [];
+    if (!lista.length) return '';
+    const sorteados = new Set([...(res.numeros || []), ...(res.numeros2 || [])]);
+    const trevosSort = new Set(res.trevos || []);
+    const semData = lista.filter(p => !p.cartao.recibo).length;
+    const porBolao = [];
+    lista.forEach(p => {
+        let g = porBolao.find(x => x.nome === p.bolao);
+        if (!g) porBolao.push(g = { nome: p.bolao, itens: [] });
+        g.itens.push(p);
+    });
+    const dataHora = (d, h) => d ? `${escapeHtml(d)}${h ? ` <span class="prem-hora">${escapeHtml(h)}</span>` : ''}` : '<span class="prem-falta">—</span>';
+    const cartaoHtml = (p, i) => {
+        const c = p.cartao, rec = c.recibo;
+        const lot = p.loterica ? rotuloLoterica(p.loterica, nomesLot) : null;
+        return `<div class="prem-cartao${rec ? '' : ' sem-data'}">
+            <div class="prem-cab"><span class="prem-num">${i + 1}</span>
+                <span class="prem-premios">${p.premios.map(x => `${x.qtd} × ${escapeHtml(x.rotulo)}`).join(' · ')}</span>
+                ${p.bruto > 0 ? `<span class="prem-valor">${_brl(p.bruto)}</span>` : ''}</div>
+            ${rec ? `<div class="prem-datas">
+                <div><div class="prem-rot">DATA DA COMPRA</div><div class="prem-dh">${dataHora(rec.dataCompra, rec.horaCompra)}</div></div>
+                <div><div class="prem-rot">DATA DA APOSTA</div><div class="prem-dh">${dataHora(rec.dataAposta, rec.horaAposta)}</div></div>
+            </div>` : `<div class="prem-sem">⚠ Sem data/hora do recibo — reimporte o PDF deste bolão (os cartões já cadastrados são completados) ou
+                <button type="button" class="insc-link" data-prem-data="${escapeHtml(c.id || '')}">📅 informar à mão</button></div>`}
+            <div class="prem-info">${[lot ? `🏪 ${escapeHtml(lot)}` : '', rec && rec.cota ? `🎟 cota ${escapeHtml(rec.cota)}` : '',
+                `Cartão #${escapeHtml(c.id ? c.id.slice(-6) : '???')}`, `${(c.numeros || []).length} dezenas`,
+                rec && rec.manual ? '<em>data informada à mão</em>' : ''].filter(Boolean).join(' · ')}${rec ? ` <button type="button" class="insc-link" data-prem-data="${escapeHtml(c.id || '')}">✏️</button>` : ''}</div>
+            <div class="prem-dezenas">${(c.numeros || []).map(n => `<span class="prem-bola${sorteados.has(n) ? ' acerto' : ''}">${String(n).padStart(2, '0')}</span>`).join('')}
+                ${(c.trevos || []).map(t => `<span class="prem-bola trevo${trevosSort.has(t) ? ' acerto' : ''}">🍀${t}</span>`).join('')}</div>
+        </div>`;
+    };
+    return `<div class="prem-painel">
+        <div class="prem-titulo">🏆 CARTÕES PREMIADOS — PARA RESGATAR NA CAIXA</div>
+        <div class="prem-resumo">${lista.length} ${lista.length === 1 ? 'cartão premiado' : 'cartões premiados'} em ${porBolao.length} ${porBolao.length === 1 ? 'bolão' : 'bolões'} · ordenados pela data/hora da compra · dezenas sorteadas em verde
+            ${semData ? `<div class="prem-alerta">⚠ ${semData} sem data/hora do recibo</div>` : ''}</div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnPremCopiar">📋 Copiar lista de resgate</button>
+        ${porBolao.map(g => `<div class="prem-bolao">
+            <div class="prem-bolao-nome">${escapeHtml(g.nome)} <span>· ${g.itens.length} ${g.itens.length === 1 ? 'cartão' : 'cartões'}</span></div>
+            ${g.itens.map(cartaoHtml).join('')}
+        </div>`).join('')}
+    </div>`;
+}
+
+function _copiarListaPremiados(loteria, concurso, r, nomesLot) {
+    let t = `🏆 Cartões premiados — ${(ROTULO_LOTERIA[loteria] || loteria).toUpperCase()} ${concurso}\n`;
+    let atual = null;
+    (r.premiados || []).forEach(p => {
+        if (p.bolao !== atual) { atual = p.bolao; t += `\n*${p.bolao}*\n`; }
+        const rec = p.cartao.recibo;
+        t += `• ${p.premios.map(x => `${x.qtd} × ${x.rotulo}`).join(', ')}`;
+        t += rec ? ` — compra ${rec.dataCompra || '?'} ${rec.horaCompra || ''} · aposta ${rec.dataAposta || '?'} ${rec.horaAposta || ''}`.replace(/\s+·/g, ' ·') : ' — SEM DATA';
+        if (p.loterica) t += ` · ${rotuloLoterica(p.loterica, nomesLot)}`;
+        if (rec && rec.cota) t += ` · cota ${rec.cota}`;
+        t += ` · ${(p.cartao.numeros || []).map(n => String(n).padStart(2, '0')).join(' ')}\n`;
+    });
+    navigator.clipboard.writeText(t)
+        .then(() => showToast('✅ Lista de resgate copiada!', 'success'))
+        .catch(() => prompt('Copie a lista abaixo:', t));
+}
+
+// v145: data/hora à mão (cartão cadastrado sem PDF). Valida o formato.
+function normalizarDataHoraRecibo(txt) {
+    const m = String(txt || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+    if (!m) return null;
+    const [dd, mm, aa] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const dt = new Date(aa, mm - 1, dd);
+    if (dt.getFullYear() !== aa || dt.getMonth() !== mm - 1 || dt.getDate() !== dd) return null;
+    if (m[4] !== undefined && (Number(m[4]) > 23 || Number(m[5]) > 59 || Number(m[6] || 0) > 59)) return null;
+    const p2 = n => String(n).padStart(2, '0');
+    return { data: `${p2(dd)}/${p2(mm)}/${aa}`, hora: m[4] !== undefined ? `${p2(m[4])}:${m[5]}:${m[6] || '00'}` : null };
+}
+
+async function informarDataReciboManual(id) {
+    const c = cartoes.find(x => x.id === id);
+    if (!c) return;
+    const atual = c.recibo || {};
+    const pedir = (rot, d, h) => {
+        const v = prompt(`${rot} do cartão #${id.slice(-6)} (dd/mm/aaaa hh:mm:ss)\nDeixe vazio se não souber.`, d ? `${d}${h ? ' ' + h : ''}` : '');
+        if (v === null) return undefined;
+        if (!v.trim()) return { data: null, hora: null };
+        const n = normalizarDataHoraRecibo(v);
+        if (!n) { showToast('⚠️ Formato inválido — use dd/mm/aaaa hh:mm:ss', 'warning'); return undefined; }
+        return n;
+    };
+    const compra = pedir('Data e hora da COMPRA', atual.dataCompra, atual.horaCompra);
+    if (compra === undefined) return;
+    const aposta = pedir('Data e hora da APOSTA', atual.dataAposta, atual.horaAposta);
+    if (aposta === undefined) return;
+    if (!compra.data && !aposta.data) { showToast('⚠️ Informe ao menos uma data.', 'warning'); return; }
+    const rec = { ...atual, manual: true };
+    [['Compra', compra], ['Aposta', aposta]].forEach(([k, v]) => {
+        if (v.data) rec['data' + k] = v.data; else delete rec['data' + k];
+        if (v.hora) rec['hora' + k] = v.hora; else delete rec['hora' + k];
+    });
+    try {
+        await db.collection('cartoes').doc(id).update({ recibo: rec });
+        c.recibo = rec;
+        showToast('✅ Data/hora gravada no cartão.', 'success');
+        await _consRenderizar();
+        if (typeof exibirCartoesAdmin === 'function') exibirCartoesAdmin();
+    } catch (e) {
+        showToast('❌ Não gravou: ' + e.message, 'error');
+    }
 }
 
 async function _consInformarCotas(loteria, concurso, bolao) {

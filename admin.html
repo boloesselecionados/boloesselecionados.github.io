@@ -1293,6 +1293,34 @@
         .cons-nossa { color: #166534; }
         .cons-aviso { font-size: 12px; color: #b45309; margin-top: 4px; }
         .cons-bolao-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+        /* v145: data/hora do recibo e painel de cartões premiados */
+        .rec-linha { font-size: 13px; color: #0f172a; background: #f1f5f9; border-radius: 6px; padding: 4px 8px; margin: 4px 0 6px; display: inline-block; }
+        .rec-linha.rec-falta { color: #92400e; background: #fef3c7; }
+        .prem-painel { border: 2px solid #15803d; background: #f0fdf4; border-radius: var(--raio); padding: 14px; margin-bottom: 14px; }
+        .prem-titulo { font-size: 19px; font-weight: 800; color: #14532d; margin-bottom: 4px; }
+        .prem-resumo { font-size: 14px; color: #166534; margin-bottom: 10px; }
+        .prem-alerta { color: #b45309; font-weight: 700; margin-top: 4px; }
+        .prem-bolao { margin-top: 14px; }
+        .prem-bolao-nome { font-size: 18px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #86efac; padding-bottom: 4px; margin-bottom: 8px; }
+        .prem-bolao-nome span { font-size: 14px; font-weight: 600; color: #475569; }
+        .prem-cartao { background: #fff; border: 1px solid #bbf7d0; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+        .prem-cartao.sem-data { border-color: #fbbf24; background: #fffbeb; }
+        .prem-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+        .prem-num { background: #15803d; color: #fff; border-radius: 50%; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; }
+        .prem-premios { font-size: 18px; font-weight: 800; color: #14532d; flex: 1; min-width: 140px; }
+        .prem-valor { font-size: 16px; font-weight: 700; color: #166534; }
+        .prem-datas { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin-bottom: 8px; }
+        .prem-datas > div { background: #ecfdf5; border-radius: 8px; padding: 8px 10px; }
+        .prem-rot { font-size: 12px; font-weight: 700; color: #475569; letter-spacing: .3px; }
+        .prem-dh { font-size: 22px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
+        .prem-hora { color: #15803d; }
+        .prem-falta { color: #94a3b8; }
+        .prem-sem { font-size: 15px; font-weight: 700; color: #92400e; margin-bottom: 8px; }
+        .prem-info { font-size: 14px; color: #334155; margin-bottom: 8px; }
+        .prem-dezenas { display: flex; flex-wrap: wrap; gap: 6px; }
+        .prem-bola { width: 38px; height: 38px; border-radius: 50%; background: #e2e8f0; color: #334155; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; }
+        .prem-bola.trevo { width: auto; padding: 0 8px; border-radius: 19px; background: #f1f5f9; }
+        .prem-bola.acerto { background: #16a34a; color: #fff; }
         .dash-bolao[role="button"] { cursor: pointer; transition: border-color 0.2s, box-shadow 0.2s; }
         .dash-bolao[role="button"]:hover { border-color: var(--cor-primaria); }
         .dash-bolao-link { color: var(--cor-primaria); font-weight: 600; }
@@ -1564,7 +1592,7 @@
     <!-- TOP BAR -->
     <!-- ============================================ -->
     <div class="top-bar">
-        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v144</span></div>
+        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v145</span></div>
         <div class="stats">
             <div class="stat" id="bootProgress" style="display:none;">⏳ Carregando… 0%</div>
             <div class="stat" id="totalCartoes">📊 0 cartões</div>
