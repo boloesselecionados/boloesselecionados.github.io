@@ -1480,6 +1480,7 @@ function _chaveDataRecibo(rec, campo = null) {
 async function confirmarImportacaoPdf() {
     const cfg = _importConfigAtual();
     if (!cfg.concurso || !cfg.bolao) { showToast('⚠️ Informe concurso e bolão.', 'warning'); return; }
+    if (!confirmarNomeBolao(cfg.bolao)) return;  // v146
 
     // Monta a fila de jogos a gravar (só PDFs ok, sem divergência
     // pendente, e só os jogos que passaram na validação).
@@ -1907,6 +1908,7 @@ async function existeCartaoDuplicado(tipo, concurso, bolao, numerosOrdenados, tr
 // ADICIONAR CARTÃO ATUAL DA SELEÇÃO
 // ============================================
 async function adicionarCartaoSelecaoAtual() {
+    if (!confirmarNomeBolao(document.getElementById('bolaoIndividualSelecao').value)) return;  // v146
     const concurso = document.getElementById('concursoIndividualSelecao').value;
     const bolao = document.getElementById('bolaoIndividualSelecao').value || 'Bolão Seleção';
     const tipoParticipacao = document.getElementById('tipoCartaoIndividualSelecao').value;
@@ -2627,6 +2629,7 @@ async function carregarDadosAdmin() {
             await obterBoloesPublicados();
             console.log(`✅ ${boloes.length} bolões carregados`);
             atualizarResumoBoloesAtivos();
+            atualizarListaBoloesCadastro();  // v146
         } catch (e) {
             console.log('⚠️ Nenhum bolão encontrado:', e);
             _bootFalhou('carregarDadosAdmin');
@@ -3026,8 +3029,157 @@ async function despublicarResultado(loteria, concurso, btn) {
 // ============================================
 // EXIBIR CARTÕES ADMIN
 // ============================================
+// ============================================
+// v146: NOME DO BOLÃO CONFERIDO + CARTÕES SEM BOLÃO
+// ============================================
+// Um cartão só aparece no link de um bolão quando c.bolao é IGUAL ao título
+// do bolão de participantes. Digitado à mão, um erro ("Mega da Virada Cotas"
+// em vez de "Mega da Virada 2026 Cotas") deixava os cartões órfãos sem aviso.
+function titulosBoloes() {
+    return (typeof boloes !== 'undefined' && Array.isArray(boloes) ? boloes : []).map(b => String(b.titulo || '').trim()).filter(Boolean);
+}
+function _normNomeBolao(s) { return semAcento(String(s || '')).toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+function _similaridadeNomes(a, b) {
+    if (a === b) return 1;
+    if (a.length < 2 || b.length < 2) return 0;
+    const big = s => { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const k = s.slice(i, i + 2); m.set(k, (m.get(k) || 0) + 1); } return m; };
+    const A = big(a), B = big(b);
+    let comum = 0;
+    A.forEach((q, k) => { comum += Math.min(q, B.get(k) || 0); });
+    return 2 * comum / ((a.length - 1) + (b.length - 1));
+}
+// Puro (testável): { status: 'vazio' | 'ok' | 'parecido' | 'novo', sugestao? }
+function avaliarNomeBolao(nome, titulos) {
+    const n = String(nome || '').trim();
+    if (!n) return { status: 'vazio' };
+    const lista = (titulos || []).map(t => String(t).trim());
+    if (lista.includes(n)) return { status: 'ok' };
+    const nn = _normNomeBolao(n);
+    let melhor = null, nota = 0;
+    for (const t of lista) { const x = _similaridadeNomes(nn, _normNomeBolao(t)); if (x > nota) { nota = x; melhor = t; } }
+    if (melhor && nota >= 0.6) return { status: 'parecido', sugestao: melhor };
+    return { status: 'novo' };
+}
+// Antes de gravar: nome vazio bloqueia; nome que não é bolão pede confirmação
+// (1 vez por nome nesta sessão, pra não perguntar a cada cartão seguido).
+const _nomesBolaoConfirmados = new Set();
+function confirmarNomeBolao(nome) {
+    const n = String(nome || '').trim();
+    const titulos = titulosBoloes();
+    const r = avaliarNomeBolao(n, titulos);
+    if (r.status === 'vazio') { showToast('⚠️ Escolha o bolão na lista.', 'warning'); return false; }
+    if (r.status === 'ok' || !titulos.length || _nomesBolaoConfirmados.has(n)) return true;
+    const msg = r.status === 'parecido'
+        ? `Nenhum bolão se chama "${n}".\nVocê quis dizer "${r.sugestao}"?\n\nOK = gravar mesmo assim com "${n}"\nCancelar = voltar e corrigir`
+        : `Nenhum bolão de participantes se chama "${n}".\nOs cartões não vão aparecer no link de nenhum bolão.\n\nGravar mesmo assim?`;
+    if (!confirm(msg)) return false;
+    _nomesBolaoConfirmados.add(n);
+    return true;
+}
+const CAMPOS_NOME_BOLAO = ['bolaoIndividual', 'bolaoIndividualSelecao', 'bolaoNomeLote', 'pdfImportBolao'];
+function atualizarListaBoloesCadastro() {
+    const titulos = [...new Set(titulosBoloes())].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    let dl = document.getElementById('listaTitulosBoloes');
+    if (!dl) { dl = document.createElement('datalist'); dl.id = 'listaTitulosBoloes'; document.body.appendChild(dl); }
+    dl.innerHTML = titulos.map(t => `<option value="${escapeHtml(t)}"></option>`).join('');
+    CAMPOS_NOME_BOLAO.forEach(id => {
+        const inp = document.getElementById(id);
+        if (!inp) return;
+        inp.setAttribute('list', 'listaTitulosBoloes');
+        inp.setAttribute('autocomplete', 'off');
+        let dica = document.getElementById('dica-' + id);
+        if (!dica) { dica = document.createElement('div'); dica.id = 'dica-' + id; dica.className = 'dica-bolao'; inp.insertAdjacentElement('afterend', dica); }
+        if (!inp.dataset.dicaLigada) {
+            inp.dataset.dicaLigada = '1';
+            inp.addEventListener('input', () => atualizarDicaBolao(id));
+            dica.addEventListener('click', e => {
+                const b = e.target.closest('[data-usar]');
+                if (!b) return;
+                inp.value = b.dataset.usar;
+                inp.dispatchEvent(new Event('input', { bubbles: true }));
+                inp.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+        }
+        atualizarDicaBolao(id);
+    });
+}
+function atualizarDicaBolao(id) {
+    const inp = document.getElementById(id), dica = document.getElementById('dica-' + id);
+    if (!inp || !dica) return;
+    const titulos = titulosBoloes();
+    if (!titulos.length) { dica.textContent = ''; return; }
+    const nome = inp.value.trim();
+    const r = avaliarNomeBolao(nome, titulos);
+    if (r.status === 'ok') {
+        const n = cartoes.filter(c => String(c.bolao || '').trim() === nome).length;
+        dica.className = 'dica-bolao ok';
+        dica.textContent = `✓ Bolão encontrado · ${n} ${n === 1 ? 'cartão já cadastrado' : 'cartões já cadastrados'}`;
+    } else if (r.status === 'vazio') {
+        dica.className = 'dica-bolao';
+        dica.textContent = 'Toque no campo e escolha o bolão na lista.';
+    } else if (r.status === 'parecido') {
+        dica.className = 'dica-bolao alerta';
+        dica.innerHTML = `⚠ Nenhum bolão se chama assim. Você quis dizer <b>${escapeHtml(r.sugestao)}</b>? <button type="button" class="insc-link" data-usar="${escapeHtml(r.sugestao)}">Usar este</button>`;
+    } else {
+        dica.className = 'dica-bolao alerta';
+        dica.textContent = '⚠ Nenhum bolão de participantes tem esse nome: os cartões não vão aparecer no link de nenhum bolão.';
+    }
+}
+
+// Puro (testável): nomes de bolão usados em cartões recentes da loteria que
+// não batem com nenhum bolão de participantes → [{ nome, qtd }].
+function cartoesOrfaos(lista, titulos, loteria, agoraMs, dias = 45, ignorados = []) {
+    if (!titulos || !titulos.length) return [];
+    const validos = new Set(titulos.map(t => String(t).trim()));
+    const ign = new Set(ignorados);
+    const limite = agoraMs - dias * 86400000;
+    const cont = new Map();
+    for (const c of lista || []) {
+        if (c.tipo !== loteria) continue;
+        const nome = String(c.bolao || '').trim() || 'Sem Bolão';
+        if (validos.has(nome) || ign.has(nome)) continue;
+        const t = Date.parse(c.dataCadastro || '');
+        if (!(t >= limite)) continue;
+        cont.set(nome, (cont.get(nome) || 0) + 1);
+    }
+    return [...cont.entries()].map(([nome, qtd]) => ({ nome, qtd })).sort((a, b) => b.qtd - a.qtd || a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+function _orfaosIgnorados() { try { return JSON.parse(localStorage.getItem('adminOrfaosIgnorados') || '[]'); } catch (e) { return []; } }
+function renderAvisoOrfaos() {
+    const box = document.getElementById('avisoOrfaos');
+    if (!box) return;
+    const orf = cartoesOrfaos(cartoes, titulosBoloes(), loteriaAdmin, Date.now(), 45, _orfaosIgnorados());
+    if (!orf.length) { box.className = ''; box.innerHTML = ''; return; }
+    box.className = 'aviso-orfaos';
+    box.innerHTML = orf.map(o => `<div class="orfao-linha"><span>⚠ <b>${o.qtd} ${o.qtd === 1 ? 'cartão' : 'cartões'}</b> em “${escapeHtml(o.nome)}”, que não é o nome de nenhum bolão — não ${o.qtd === 1 ? 'aparece' : 'aparecem'} no link de bolão nenhum.</span>
+        <button type="button" class="insc-link" data-orfao-ver="${escapeHtml(o.nome)}">Ver</button>
+        <button type="button" class="insc-link" data-orfao-corrigir="${escapeHtml(o.nome)}">Corrigir</button>
+        <button type="button" class="insc-link" data-orfao-ignorar="${escapeHtml(o.nome)}">Ignorar</button></div>`).join('');
+    if (!box.dataset.ligado) {
+        box.dataset.ligado = '1';
+        box.addEventListener('click', e => {
+            const b = e.target.closest('button');
+            if (!b) return;
+            const nome = b.dataset.orfaoVer || b.dataset.orfaoCorrigir || b.dataset.orfaoIgnorar;
+            if (b.dataset.orfaoIgnorar) {
+                const lista = _orfaosIgnorados(); lista.push(nome);
+                try { localStorage.setItem('adminOrfaosIgnorados', JSON.stringify(lista)); } catch (er) { /* modo privado */ }
+                renderAvisoOrfaos();
+                return;
+            }
+            const fc = document.getElementById('filtroConcursoLista'); if (fc) fc.value = 'todos';
+            carregarBoloesFiltro();
+            const fb = document.getElementById('filtroBolaoLista'); if (fb) fb.value = nome;
+            const bu = document.getElementById('buscaCartoesLista'); if (bu) bu.value = '';
+            exibirCartoesAdmin();
+            if (b.dataset.orfaoCorrigir) abrirModalAlterarBolao();
+        });
+    }
+}
+
 function exibirCartoesAdmin() {
     console.log(`📋 Exibindo cartões da loteria: ${loteriaAdmin}`);
+    renderAvisoOrfaos();  // v146
     
     let cartoesFiltrados = cartoes.filter(c => c.tipo === loteriaAdmin);
 
@@ -3096,16 +3248,16 @@ function exibirCartoesAdmin() {
                         <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
                             <div>
                                 <strong>Cartão #${cartao.id ? cartao.id.slice(-6) : '???'}</strong>
-                                <span style="font-size:11px; color:#64748b; margin-left:8px;">${tipoParticipacao}</span>
-                                <span style="font-size:11px; color:#94a3b8; margin-left:8px;">${qtdNumeros} números</span>
+                                <span style="font-size:14px; color:#3c3c43; margin-left:8px;">${tipoParticipacao}</span>
+                                <span style="font-size:14px; color:#6e6e73; margin-left:8px;">${qtdNumeros} números</span>
                             </div>
                             <div style="display:flex; gap:6px;">
-                                <button class="btn-editar" data-id="${cartao.id}" style="background:#0071e3; color:white; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:12px;">✏️ Editar</button>
-                                <button class="btn-excluir-cartao" data-id="${cartao.id}" style="background:#ef4444; color:white; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:12px;">🗑️ Excluir</button>
+                                <button class="btn-editar" data-id="${cartao.id}" style="background:#0071e3; color:white; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:14px;">✏️ Editar</button>
+                                <button class="btn-excluir-cartao" data-id="${cartao.id}" style="background:#ef4444; color:white; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:14px;">🗑️ Excluir</button>
                             </div>
                         </div>
-                        <div style="font-size:12px; color:#666; margin:5px 0;">
-                            Concurso ${cartao.concurso} | Bolão: ${escapeHtml(cartao.bolao || 'Sem Bolão')} | 📅 cadastrado ${dataFormatada}
+                        <div style="font-size:15px; color:#3c3c43; margin:6px 0;">
+                            Concurso ${cartao.concurso} · Bolão: <b>${escapeHtml(cartao.bolao || 'Sem Bolão')}</b> · cadastrado ${dataFormatada}
                         </div>
                         ${linhaReciboHtml(cartao.recibo)}
                         <div class="numeros-cartao-lista">
@@ -3551,9 +3703,8 @@ async function carregarBoloesParaGerenciar() {
                          div — o toggle de destaque insere/remove a estrela
                          aqui via JS, sem re-renderizar o card inteiro) -->
                     <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                        <input type="checkbox" class="checkbox-bolao" data-id="${bolao.id}" ${checked} style="width: 20px; height: 20px; cursor: pointer; accent-color: #0071e3; flex-shrink: 0;">
-                        <strong style="font-size: 15px; color: #1e293b; flex: 1; min-width: 140px;">${escapeHtml(bolao.titulo || 'Sem título')}</strong>
-                        <span style="font-size: 11px; background: ${statusBg}; color: ${statusColor}; padding: 3px 12px; border-radius: 30px; font-weight: 600; white-space: nowrap;">${statusIcon} ${status.toUpperCase()}</span>
+                        <strong style="font-size: 17px; color: #1e293b; flex: 1; min-width: 140px;">${escapeHtml(bolao.titulo || 'Sem título')}</strong>
+                        <span style="font-size: 11px; background: ${statusBg}; color: ${statusColor}; padding: 3px 12px; border-radius: 30px; font-weight: 600; white-space: nowrap; font-size: 13px;">${statusIcon} ${status.toUpperCase()}</span>
                         <span style="font-size: 11px; color: #64748b; background: #f1f5f9; padding: 3px 10px; border-radius: 30px; white-space: nowrap;">👥 ${bolao.participantes?.length || 0}</span>
                         ${isDestaque ? '<span class="badge-destaque" style="font-size: 10px; background: #f59e0b; color: white; padding: 2px 8px; border-radius: 30px; font-weight: 700; margin-left: 4px;">⭐</span>' : ''}
                     </div>
@@ -3561,17 +3712,18 @@ async function carregarBoloesParaGerenciar() {
                     <!-- Controles: 4 campos lado a lado, cada um com rótulo
                          pequeno em cima — mais fácil de escanear do que a
                          grade "auto 1fr auto 1fr auto" de antes. -->
+                    <label class="mostrar-site"><input type="checkbox" class="checkbox-bolao" data-id="${bolao.id}" ${checked} style="width: 22px; height: 22px; cursor: pointer; accent-color: #0071e3; flex-shrink: 0;"> Mostrar no site</label>
                     <div class="bolao-controles-linha" style="display: flex; flex-wrap: wrap; gap: 14px; padding: 12px 0; margin: 10px 0; border-top: 1px solid #f1f5f9; border-bottom: 1px solid #f1f5f9;">
                         <div class="bolao-controle-campo" style="min-width: 100px;">
-                            <div style="font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; margin-bottom: 4px;">Status</div>
-                            <select class="status-select" data-id="${bolao.id}" style="padding: 6px 8px; border-radius: 8px; border: 1px solid #e2e8f0; font-size: 12px; width: 100%;">
+                            <div style="font-size: 13px; font-weight: 600; color: #6e6e73; margin-bottom: 4px;">Situação</div>
+                            <select class="status-select" data-id="${bolao.id}" style="padding: 6px 8px; border-radius: 8px; border: 1px solid #e2e8f0; font-size: 15px; width: 100%; min-height: 40px;">
                                 <option value="aberto" ${status === 'aberto' ? 'selected' : ''}>🟢 Aberto</option>
                                 <option value="andamento" ${status === 'andamento' ? 'selected' : ''}>🟡 Andamento</option>
                                 <option value="encerrado" ${status === 'encerrado' ? 'selected' : ''}>🔴 Encerrado</option>
                             </select>
                         </div>
                         <div class="bolao-controle-campo">
-                            <div style="font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; margin-bottom: 4px;">Destaque</div>
+                            <div style="font-size: 13px; font-weight: 600; color: #6e6e73; margin-bottom: 4px;">Destaque (bolão principal)</div>
                             <div style="display: flex; align-items: center; gap: 8px; height: 32px;">
                                 <label class="switch-destaque" style="position: relative; display: inline-block; width: 40px; height: 22px; flex-shrink: 0;">
                                     <input type="checkbox" class="checkbox-destaque" data-id="${bolao.id}" ${isDestaque ? 'checked' : ''} style="opacity: 0; width: 0; height: 0;">
@@ -3579,18 +3731,20 @@ async function carregarBoloesParaGerenciar() {
                                         <span class="thumb" style="position: absolute; height: 16px; width: 16px; left: ${isDestaque ? '21px' : '3px'}; bottom: 3px; background: white; transition: 0.3s; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.15); display: flex; align-items: center; justify-content: center; font-size: 9px;">${isDestaque ? '⭐' : ''}</span>
                                     </span>
                                 </label>
-                                <span id="destaque-label-${bolao.id}" style="font-size: 11px; font-weight: 600; color: ${isDestaque ? '#f59e0b' : '#94a3b8'};">${isDestaque ? 'ON' : 'OFF'}</span>
+                                <span id="destaque-label-${bolao.id}" style="font-size: 14px; font-weight: 600; color: ${isDestaque ? '#b45309' : '#6e6e73'};">${isDestaque ? 'Sim' : 'Não'}</span>
                             </div>
                         </div>
                         <div class="bolao-controle-campo" style="min-width: 140px;">
-                            <div style="font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; margin-bottom: 4px;">Data limite</div>
-                            <input type="date" class="data-limite-input" data-id="${bolao.id}" value="${dataLimiteMap[bolao.id] || ''}" style="padding: 6px 8px; border-radius: 8px; border: 1px solid #e2e8f0; font-size: 12px; width: 100%;">
+                            <div style="font-size: 13px; font-weight: 600; color: #6e6e73; margin-bottom: 4px;">Inscrições até</div>
+                            <input type="date" class="data-limite-input" data-id="${bolao.id}" value="${dataLimiteMap[bolao.id] || ''}" style="padding: 6px 8px; border-radius: 8px; border: 1px solid #e2e8f0; font-size: 15px; width: 100%; min-height: 40px;">
                         </div>
                         <div class="bolao-controle-campo" style="flex: 1; min-width: 160px;">
-                            <div style="font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; margin-bottom: 4px;">Estratégia</div>
-                            <input type="text" class="estrategia-textarea" data-id="${bolao.id}" value="${estrategiaMap[bolao.id] || ''}" placeholder="Ex: 2 apostas por semana" style="padding: 6px 8px; border-radius: 8px; border: 1px solid #e2e8f0; font-size: 12px; width: 100%;">
+                            <div style="font-size: 13px; font-weight: 600; color: #6e6e73; margin-bottom: 4px;">Estratégia (recado no site)</div>
+                            <input type="text" class="estrategia-textarea" data-id="${bolao.id}" value="${estrategiaMap[bolao.id] || ''}" placeholder="Ex: 2 apostas por semana" style="padding: 6px 8px; border-radius: 8px; border: 1px solid #e2e8f0; font-size: 15px; width: 100%; min-height: 40px;">
                         </div>
                     </div>
+
+                    <div class="nota-nao-aberto" data-id="${bolao.id}" style="display: ${status === 'aberto' ? 'none' : 'block'};">ℹ️ Destaque, inscrições até e estratégia só aparecem no site quando o bolão está <b>Aberto</b>. Encerrado não aparece no site.</div>
 
                     <!-- Ações — botões padronizados (.btn), não mais pills
                          com tamanho/estilo próprios divergindo do resto do
@@ -3626,7 +3780,7 @@ async function carregarBoloesParaGerenciar() {
                             thumb.textContent = '⭐';
                         }
                         if (label) {
-                            label.textContent = 'ON';
+                            label.textContent = 'Sim';
                             label.style.color = '#f59e0b';
                         }
                         if (card) {
@@ -3653,7 +3807,7 @@ async function carregarBoloesParaGerenciar() {
                             thumb.textContent = '';
                         }
                         if (label) {
-                            label.textContent = 'OFF';
+                            label.textContent = 'Não';
                             label.style.color = '#94a3b8';
                         }
                         if (card) {
@@ -3686,6 +3840,12 @@ async function carregarBoloesParaGerenciar() {
             });
         });
         
+        // v146: o aviso de "só vale para Aberto" acompanha a situação escolhida
+        document.querySelectorAll('.status-select').forEach(sel => sel.addEventListener('change', () => {
+            const nota = document.querySelector(`.nota-nao-aberto[data-id="${sel.dataset.id}"]`);
+            if (nota) nota.style.display = sel.value === 'aberto' ? 'none' : 'block';
+        }));
+
         document.querySelectorAll('.btn-excluir-bolao').forEach(btn => {
             btn.onclick = () => {
                 const bolaoId = btn.dataset.id;
@@ -4976,6 +5136,7 @@ function limparCartaoLote() {
 }
 
 async function gerarLote() {
+    if (!confirmarNomeBolao(document.getElementById('bolaoNomeLote').value)) return;  // v146
     const bolaoNome = document.getElementById('bolaoNomeLote').value.trim() || 'Bolão em Lote';
     const concursoInicial = parseInt(document.getElementById('concursoInicial').value);
     const qtdConcursos = parseInt(document.getElementById('qtdConcursos').value);
@@ -5098,6 +5259,7 @@ async function adicionarCartaoIndividual() {
         return;
     }
     
+    if (!confirmarNomeBolao(document.getElementById('bolaoIndividual').value)) return;  // v146
     const concurso = document.getElementById('concursoIndividual').value;
     const bolao = document.getElementById('bolaoIndividual').value || 'Sem Bolão';
     const tipoParticipacao = document.getElementById('tipoCartaoIndividual').value;
@@ -5222,6 +5384,7 @@ async function adicionarCartaoIndividual() {
 }
 
 async function adicionarCartaoIndividualSelecao() {
+    if (!confirmarNomeBolao(document.getElementById('bolaoIndividualSelecao').value)) return;  // v146
     const concurso = document.getElementById('concursoIndividualSelecao').value;
     const bolao = document.getElementById('bolaoIndividualSelecao').value || 'Bolão Seleção';
     const tipoParticipacao = document.getElementById('tipoCartaoIndividualSelecao').value;

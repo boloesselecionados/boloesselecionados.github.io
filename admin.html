@@ -243,8 +243,21 @@
         .abas-topo { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
         .abas-topo .aba-topo { width: auto; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
             min-height: 44px; padding: 9px 16px; border: 1px solid var(--cor-borda); border-radius: var(--raio-pill);
-            background: var(--cor-superficie); color: var(--cor-texto); font: inherit; font-size: 14px; font-weight: 600;
+            background: var(--cor-superficie); color: var(--cor-texto); font: inherit; font-size: 16px; font-weight: 600;
             cursor: pointer; white-space: nowrap; touch-action: manipulation; }
+        /* v146: frase "pra que serve", conferência do nome do bolão, cartões sem bolão */
+        .aba-explica { font-size: 16px; line-height: 1.45; color: var(--cor-texto-sec); margin: -4px 4px 16px; max-width: 70ch; }
+        .dica-bolao { font-size: 14px; line-height: 1.4; color: var(--cor-texto-sec); margin-top: 6px; }
+        .dica-bolao.ok { color: #166534; }
+        .dica-bolao.alerta { color: #b45309; font-weight: 600; }
+        .dica-bolao .insc-link { font-size: 14px; }
+        .aviso-orfaos { background: #fff7ed; border: 1px solid #fdba74; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; font-size: 15px; line-height: 1.45; color: #7c2d12; }
+        .aviso-orfaos .orfao-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 4px 0; }
+        .aviso-orfaos .orfao-linha span { flex: 1 1 220px; }
+        .aviso-orfaos .insc-link { font-size: 15px; }
+        .mostrar-site { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; margin-top: 6px; font-size: 16px; font-weight: 600; color: var(--cor-texto); cursor: pointer; }
+        .nota-nao-aberto { font-size: 14px; line-height: 1.4; color: #92400e; background: #fffbeb; border-radius: 8px; padding: 8px 10px; margin: -2px 0 10px; }
+        .salva-sozinho { font-size: 14px; color: var(--cor-texto-sec); text-align: center; margin-top: 10px; }
         .abas-topo .aba-topo.ativa { background: var(--cor-primaria); border-color: var(--cor-primaria); color: #fff; }
         .abas-topo .aba-topo .menu-badge { margin-left: 2px; }
         .det-link-cartoes { width: auto; margin-top: 6px; }
@@ -328,7 +341,7 @@
 
         .card-header {
             font-weight: 700;
-            font-size: 17px;
+            font-size: 19px;
             letter-spacing: -0.01em;
             color: var(--cor-texto);
             margin-bottom: 16px;
@@ -1294,7 +1307,7 @@
         .cons-aviso { font-size: 12px; color: #b45309; margin-top: 4px; }
         .cons-bolao-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
         /* v145: data/hora do recibo e painel de cartões premiados */
-        .rec-linha { font-size: 13px; color: #0f172a; background: #f1f5f9; border-radius: 6px; padding: 4px 8px; margin: 4px 0 6px; display: inline-block; }
+        .rec-linha { font-size: 15px; color: #0f172a; background: #f1f5f9; border-radius: 6px; padding: 4px 8px; margin: 4px 0 6px; display: inline-block; }
         .rec-linha.rec-falta { color: #92400e; background: #fef3c7; }
         .prem-painel { border: 2px solid #15803d; background: #f0fdf4; border-radius: var(--raio); padding: 14px; margin-bottom: 14px; }
         .prem-titulo { font-size: 19px; font-weight: 800; color: #14532d; margin-bottom: 4px; }
@@ -1328,25 +1341,26 @@
         .det-cabecalho { margin: 4px 0 14px; }
         .det-titulo { font-size: 18px; font-weight: 800; color: var(--cor-texto); margin-bottom: 8px; }
         .det-infos { display: flex; flex-wrap: wrap; gap: 6px; }
-        .det-info { font-size: 12px; background: var(--cor-fundo); color: var(--cor-texto); border-radius: var(--raio-pill); padding: 4px 10px; }
+        .det-info { font-size: 14px; background: var(--cor-fundo); color: var(--cor-texto); border-radius: var(--raio-pill); padding: 4px 10px; }
         .det-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
         .det-kpi { border: 1px solid var(--cor-borda); border-radius: var(--raio); padding: 12px; background: var(--cor-superficie); }
         .det-kpi.ok { border-color: #bbf7d0; background: #f0fdf4; }
         .det-kpi.alerta { border-color: #fdba74; background: #fff7ed; }
-        .det-kpi-num { font-size: 20px; font-weight: 800; color: var(--cor-texto); }
+        .det-kpi-num { font-size: 26px; font-weight: 800; color: var(--cor-texto); }
         .det-kpi.alerta .det-kpi-num { color: #b45309; }
-        .det-kpi-rot { font-size: 12px; color: var(--cor-texto-sec); margin-top: 2px; }
+        .det-kpi-rot { font-size: 14px; color: var(--cor-texto-sec); margin-top: 2px; }
         .det-barra { height: 6px; background: var(--cor-fundo); border-radius: var(--raio-pill); overflow: hidden; margin-top: 8px; }
         .det-barra span { display: block; height: 100%; background: var(--cor-sucesso); border-radius: var(--raio-pill); }
-        .det-linhas { font-size: 13px; color: var(--cor-texto-sec); line-height: 1.7; background: var(--cor-fundo); border-radius: var(--raio); padding: 10px 12px; }
+        .det-linhas { font-size: 15px; color: var(--cor-texto-sec); line-height: 1.7; background: var(--cor-fundo); border-radius: var(--raio); padding: 10px 12px; }
         .det-aviso { color: #b45309; font-weight: 600; }
         .det-filtros { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-        .det-filtro { border: 1px solid var(--cor-borda); background: var(--cor-superficie); color: var(--cor-texto); border-radius: var(--raio-pill); padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+        .det-filtros .det-filtro { width: auto; flex: 1 1 auto; min-height: 40px; }
+        .det-filtro { border: 1px solid var(--cor-borda); background: var(--cor-superficie); color: var(--cor-texto); border-radius: var(--raio-pill); padding: 6px 12px; font-size: 15px; font-weight: 600; cursor: pointer; }
         .det-filtro.ativo { background: var(--cor-texto); color: #fff; border-color: var(--cor-texto); }
         .det-item.atraso { border-color: #fdba74; background: #fffaf3; }
         .insc-chip.det-quitado { background: #dcfce7; color: #166534; }
         .det-hist { margin-top: 6px; }
-        .det-hist-linha { display: flex; justify-content: space-between; font-size: 12px; padding: 4px 0; border-bottom: 1px dashed var(--cor-borda); }
+        .det-hist-linha { display: flex; justify-content: space-between; font-size: 14px; padding: 4px 0; border-bottom: 1px dashed var(--cor-borda); }
         @media (max-width: 480px) { .insc-item { flex-direction: column; } .cob-acoes { flex-direction: row; flex-wrap: wrap; } }
         .insc-cancelar { border: 1px solid var(--cor-borda); background: var(--cor-superficie); color: var(--cor-erro); border-radius: var(--raio-pequeno); padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; touch-action: manipulation; }
 
@@ -1592,7 +1606,7 @@
     <!-- TOP BAR -->
     <!-- ============================================ -->
     <div class="top-bar">
-        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v145</span></div>
+        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v146</span></div>
         <div class="stats">
             <div class="stat" id="bootProgress" style="display:none;">⏳ Carregando… 0%</div>
             <div class="stat" id="totalCartoes">📊 0 cartões</div>
@@ -1673,15 +1687,17 @@
                 <button type="button" class="aba-topo" data-topo="dinheiro" data-aba="receber">➕ Receber <span id="badgeInscricoes" class="menu-badge" style="display:none;"></span></button>
                 <button type="button" class="aba-topo" data-topo="dinheiro" data-aba="atrasados">⏰ Atrasados <span id="badgeCobrancas" class="menu-badge" style="display:none;"></span></button>
                 <button type="button" class="aba-topo" data-topo="dinheiro" data-aba="porbolao">📋 Por bolão</button>
+                <button type="button" class="aba-topo" data-topo="cartoes" data-aba="lista">📋 Meus cartões</button>
                 <button type="button" class="aba-topo" data-topo="cartoes" data-aba="importar">📄 Importar PDF</button>
-                <button type="button" class="aba-topo" data-topo="cartoes" data-aba="cadastro">✍️ Cadastrar</button>
-                <button type="button" class="aba-topo" data-topo="cartoes" data-aba="lista">📋 Lista</button>
+                <button type="button" class="aba-topo" data-topo="cartoes" data-aba="cadastro">✍️ Digitar à mão</button>
+                <button type="button" class="aba-topo" data-topo="cartoes" data-aba="sugestoes">📡 Sugestões</button>
                 <button type="button" class="aba-topo" data-topo="resultados" data-aba="conferir">✅ Conferir</button>
                 <button type="button" class="aba-topo" data-topo="resultados" data-aba="premiacoes">🏆 Premiações</button>
-                <button type="button" class="aba-topo" data-topo="boloes" data-aba="situacao">📊 Situação</button>
-                <button type="button" class="aba-topo" data-topo="boloes" data-aba="site">🌐 Site público</button>
-                <button type="button" class="aba-topo" data-topo="boloes" data-aba="otimizador">🎯 Otimizador</button>
+                <button type="button" class="aba-topo" data-topo="boloes" data-aba="situacao">👥 Pessoas</button>
+                <button type="button" class="aba-topo" data-topo="boloes" data-aba="site">🌐 No site</button>
             </div>
+            <!-- v146: 1 frase "pra que serve" da sub-aba aberta (EXPLICA_ABA) -->
+            <p id="abaExplica" class="aba-explica" hidden></p>
 
             <!-- ============================================ -->
 <!-- SEÇÃO: DASHBOARD -->
@@ -1813,10 +1829,7 @@
 
                 <!-- CADASTRO INDIVIDUAL -->
                 <div class="card" style="border: 2px solid #0071e3;">
-                    <div class="card-header">
-                        ✏️ CADASTRO INDIVIDUAL
-                        <span class="badge">MEGA • LOTOFÁCIL • QUINA • +MILIONÁRIA</span>
-                    </div>
+                    <div class="card-header">✍️ Digitar à mão</div>
                     <div style="margin-bottom: 15px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                         <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; font-weight: 600; color: #1e293b;">
                             <input type="checkbox" id="toggleModoSelecao" style="width: 20px; height: 20px; cursor: pointer; accent-color: #0071e3;">
@@ -2036,7 +2049,7 @@
                 <!-- ============================================ -->
                 <div class="subsecao-painel" data-grupo="cartoes" data-sub="importar" style="display:block;">
                 <div class="card" style="border: 2px solid #0071e3;">
-                    <div class="card-header">📄 IMPORTAR COMPROVANTE PDF DA CAIXA</div>
+                    <div class="card-header">📄 Importar PDF da Caixa</div>
                     <div style="font-size: 13px; color: #64748b; margin-bottom: 14px;">
                         Sobe um ou vários PDFs do app da Caixa ("Comprovante de Aposta Bolão").
                         Os jogos são lidos direto do texto do PDF — nada de digitar. Confira e confirme antes de gravar.
@@ -2089,8 +2102,7 @@
                 <!-- ============================================ -->
                 <div class="subsecao-painel" data-grupo="cartoes" data-sub="lista" style="display:none;">
                 <div class="card" style="background: #f8fafc; border: 1px solid #e2e8f0;">
-                    <div class="card-header" style="font-size: 15px;">🎯 LOTERIA</div>
-                    <div style="font-size: 12px; color: #64748b; margin-bottom: 8px;">A lista, os filtros de concurso e o "Verificar Duplicados" abaixo são só desta loteria.</div>
+                    <div class="card-header" style="font-size: 15px;">Loteria</div>
                     <div class="loteria-selector-admin" style="display: flex; gap: 8px; flex-wrap: wrap;">
                         <button id="cartoesBtnMega" class="loteria-btn-admin mega active" style="flex:1; padding: 10px; border: 2px solid #8b5cf6; border-radius: 30px; font-weight: bold; background: #ede9fe; color: #6d28d9; cursor: pointer; transition: all 0.2s; transform: scale(0.98); filter: brightness(0.9); box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);">🎯 MEGA</button>
                         <button id="cartoesBtnLotofacil" class="loteria-btn-admin lotofacil" style="flex:1; padding: 10px; border: 2px solid #10b981; border-radius: 30px; font-weight: bold; background: #d1fae5; color: #065f46; cursor: pointer; transition: all 0.2s;">🌟 LOTOFÁCIL</button>
@@ -2101,7 +2113,8 @@
                     </div>
                 </div>
                 <div class="card">
-                    <div class="card-header">📋 CARTÕES CADASTRADOS</div>
+                    <div class="card-header">📋 Meus cartões</div>
+                    <div id="avisoOrfaos"></div>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
                         <select id="filtroConcursoLista" class="form-control" style="flex: 1; min-width: 130px;">
                             <option value="todos">Todos os concursos</option>
@@ -2333,7 +2346,7 @@
                      participantes, cotas, quem pagou, quem está em atraso. -->
                 <div class="subsecao-painel" data-grupo="boloes" data-sub="detalhes" style="display:block;">
                 <div class="card">
-                    <div class="card-header">🔎 DETALHES DO BOLÃO</div>
+                    <div class="card-header">👥 Pessoas do bolão</div>
                     <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
                         <div class="form-group" style="flex:2; min-width:220px; margin-bottom:8px;">
                             <label for="detBolao">👥 Bolão:</label>
@@ -2360,11 +2373,13 @@
 
                 <div class="subsecao-painel" data-grupo="boloes" data-sub="gestao" style="display:none;">
                 <div class="card">
-                    <div class="card-header">👥 GERENCIAR BOLÕES</div>
-                    <div id="listaBoloes" style="max-height: 600px; overflow-y: auto;">
+                    <div class="card-header">🌐 No site</div>
+                    <div id="listaBoloes">
                         <div class="empty-state">Carregando bolões...</div>
                     </div>
-                    <button id="btnSalvarSelecao" class="btn btn-primary btn-block" style="margin-top: 15px;">💾 SALVAR CONFIGURAÇÕES</button>
+                    <!-- v146: cada campo já salva sozinho ao mudar; o botão geral só confundia -->
+                    <button id="btnSalvarSelecao" class="btn btn-primary btn-block" style="display:none;">Salvar</button>
+                    <div class="salva-sozinho">✓ Cada mudança é salva na hora.</div>
                 </div>
                 </div>
                 <!-- /subsecao-painel data-grupo="boloes" data-sub="gestao" -->
@@ -2537,7 +2552,7 @@
                      conta como "melhor resultado". -->
                 <div class="subsecao-painel" data-grupo="mais" data-sub="otimizador" style="display:block;">
                 <div class="card">
-                    <div class="card-header">🧮 OTIMIZADOR DE COTAS — GERAÇÕES</div>
+                    <div class="card-header">📡 Sugestões do Radar de Cotas</div>
                     <div style="display:flex; align-items:center; gap:8px; background: var(--cor-fundo); border:1px solid var(--cor-borda); border-radius: var(--raio); padding:10px 14px; margin-bottom:16px; font-size:12px; color: var(--cor-texto-sec);">
                         👁️ <span>Só visualização — os jogos continuam sendo gerados no app desktop. Aqui dá pra ver o histórico e o ranking de acertos sincronizados de lá.</span>
                     </div>
@@ -2681,10 +2696,19 @@
             'resultados/premiacoes': { section: 'boloes-grupo', grupo: 'boloes', sub: 'premiacoes' },
             'boloes/situacao':       { section: 'boloes-grupo', grupo: 'boloes', sub: 'detalhes' },
             'boloes/site':           { section: 'boloes-grupo', grupo: 'boloes', sub: 'gestao' },
-            'boloes/otimizador':     { section: 'mais-grupo', grupo: 'mais', sub: 'otimizador' },
+            'cartoes/sugestoes':     { section: 'mais-grupo', grupo: 'mais', sub: 'otimizador' },  // v146: Radar de Cotas mora em Cartões
             'ajustes/config':        { section: 'mais-grupo', grupo: 'mais', sub: 'config' },
         };
-        const ABA_PADRAO_MENU = { inicio: 'inicio', dinheiro: 'reservas', cartoes: 'importar', resultados: 'conferir', boloes: 'situacao', ajustes: 'config' };
+        const ABA_PADRAO_MENU = { inicio: 'inicio', dinheiro: 'reservas', cartoes: 'lista', resultados: 'conferir', boloes: 'situacao', ajustes: 'config' };
+        // v146: cada sub-aba diz pra que serve (pedido do usuário: "fale pra que serve")
+        const EXPLICA_ABA = {
+            'cartoes/lista': 'As apostas registradas. Cada cartão aparece no site dentro do bolão de mesmo nome.',
+            'cartoes/importar': 'Envie o PDF do app da Caixa: dezenas, cota, lotérica e data/hora do recibo entram sozinhos.',
+            'cartoes/cadastro': 'Para quando não tiver o PDF: digite ou marque as dezenas do cartão.',
+            'cartoes/sugestoes': 'O que o Radar de Cotas (app do computador) recomendou comprar. Aqui é só consulta.',
+            'boloes/situacao': 'Quem participa de cada bolão, quantas cotas, quem pagou e quem está devendo. Para cobrar, use Dinheiro.',
+            'boloes/site': 'O que os participantes veem no site: quais bolões aparecem, situação, destaque e os links para enviar. Tudo salva sozinho.'
+        };
 
         // Abre um item do menu. Sem `aba`, volta à última sub-aba usada
         // naquele item (fica guardada no aparelho).
@@ -2715,6 +2739,8 @@
                 b.setAttribute('aria-selected', ativa ? 'true' : 'false');
             });
             document.getElementById('abasTopo').style.display = visiveis > 1 ? '' : 'none';
+            const explica = document.getElementById('abaExplica');
+            if (explica) { const t = EXPLICA_ABA[topo + '/' + aba] || ''; explica.textContent = t; explica.hidden = !t; }
 
             if (destino.grupo) mostrarSubsecao(destino.grupo, destino.sub);
             document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));

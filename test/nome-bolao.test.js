@@ -1,0 +1,49 @@
+'use strict';
+
+// v146: nome do bolão conferido contra os bolões de participantes e aviso de
+// cartões cujo bolão não existe (caso real: "Mega da Virada Cotas" no lugar
+// de "Mega da Virada 2026 Cotas").
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { loadBrowserScript } = require('./helpers/loadBrowserScript');
+
+const admin = loadBrowserScript('admin.js');
+const plano = (v) => JSON.parse(JSON.stringify(v));
+const TITULOS = ['Mega da Virada 2026', 'Mega da Virada 2026 Cotas', 'Mega da Virada 2026 Amigos', 'Lotofácil 24 Concursos'];
+
+test('nome igual a um bolão: ok', () => {
+  assert.equal(admin.avaliarNomeBolao('Mega da Virada 2026 Cotas', TITULOS).status, 'ok');
+  assert.equal(admin.avaliarNomeBolao('  Mega da Virada 2026  ', TITULOS).status, 'ok');
+});
+
+test('caso real: "Mega da Virada Cotas" sugere "Mega da Virada 2026 Cotas"', () => {
+  assert.deepEqual(plano(admin.avaliarNomeBolao('Mega da Virada Cotas', TITULOS)),
+    { status: 'parecido', sugestao: 'Mega da Virada 2026 Cotas' });
+});
+
+test('maiúscula/acento diferente também sugere o nome certo', () => {
+  assert.deepEqual(plano(admin.avaliarNomeBolao('lotofacil 24 concursos', TITULOS)),
+    { status: 'parecido', sugestao: 'Lotofácil 24 Concursos' });
+});
+
+test('nome sem nada parecido: novo; vazio: vazio', () => {
+  assert.equal(admin.avaliarNomeBolao('Família', TITULOS).status, 'novo');
+  assert.equal(admin.avaliarNomeBolao('   ', TITULOS).status, 'vazio');
+});
+
+test('cartões órfãos: só da loteria, recentes, fora dos bolões e não ignorados', () => {
+  const agora = Date.parse('2026-12-18T12:00:00Z');
+  const c = (bolao, dias, tipo = 'mega') => ({ tipo, bolao, dataCadastro: new Date(agora - dias * 86400000).toISOString() });
+  const lista = [
+    c('Mega da Virada Cotas', 1), c('Mega da Virada Cotas', 2), c('Mega da Virada Cotas', 3),
+    c('Mega da Virada 2026', 1),            // bolão existe
+    c('Bolão antigo', 90),                  // velho demais
+    c('Família', 5, 'quina'),               // outra loteria
+    c('', 2),                               // sem bolão
+    c('Ignorado', 1)
+  ];
+  assert.deepEqual(plano(admin.cartoesOrfaos(lista, TITULOS, 'mega', agora, 45, ['Ignorado'])),
+    [{ nome: 'Mega da Virada Cotas', qtd: 3 }, { nome: 'Sem Bolão', qtd: 1 }]);
+  assert.deepEqual(plano(admin.cartoesOrfaos(lista, [], 'mega', agora)), []);  // bolões não carregados: sem aviso
+});
