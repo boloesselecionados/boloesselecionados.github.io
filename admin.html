@@ -254,7 +254,73 @@
         .aviso-orfaos { background: #fff7ed; border: 1px solid #fdba74; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; font-size: 15px; line-height: 1.45; color: #7c2d12; }
         .aviso-orfaos .orfao-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 4px 0; }
         .aviso-orfaos .orfao-linha span { flex: 1 1 220px; }
-        .aviso-orfaos .insc-link { font-size: 15px; }
+        .aviso-orfaos .insc-link { font-size: 15px; width: auto; }
+        .dica-bolao .insc-link { width: auto; }
+        /* v147: escolher bolão tocando (sem digitar) */
+        .chips-bolao { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+        .chips-bolao button { width: auto; min-height: 36px; padding: 6px 12px; border: 1px solid var(--cor-borda); border-radius: 999px;
+            background: var(--cor-superficie); color: var(--cor-primaria); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+        /* v147: lista de cartões — barra simples, modo Selecionar, grupos por bolão, ficha do cartão */
+        .lista-barra { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; }
+        .lista-barra .lista-contagem { flex: 1; font-size: 15px; color: var(--cor-texto-sec); }
+        .btn-lista { width: auto; min-height: 44px; padding: 8px 16px; border: 1px solid var(--cor-borda); border-radius: 999px;
+            background: var(--cor-superficie); color: var(--cor-primaria); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+        .btn-lista.ativo { background: var(--cor-primaria); border-color: var(--cor-primaria); color: #fff; }
+        .mais-wrap { position: relative; }
+        .menu-mais { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 230px; background: #fff; border: 1px solid var(--cor-borda);
+            border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.15); padding: 6px; }
+        .menu-mais button { display: block; width: 100%; text-align: left; min-height: 44px; padding: 10px 12px; border: none; border-radius: 10px;
+            background: none; font: inherit; font-size: 16px; color: var(--cor-texto); cursor: pointer; }
+        .menu-mais button:hover, .menu-mais button:focus-visible { background: #f2f2f7; }
+        .grupo-bolao-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 16px 2px 8px; font-size: 17px; font-weight: 700; color: var(--cor-texto); }
+        .grupo-bolao-cab:first-child { margin-top: 0; }
+        .grupo-bolao-cab span { font-size: 14px; font-weight: 500; color: var(--cor-texto-sec); white-space: nowrap; }
+        .cartao-item { cursor: pointer; }
+        #cartoesLista .cartao-item > div { flex-direction: row !important; }
+        .cartao-item .cartao-marca { display: none; }
+        #cartoesLista.selecionando .cartao-item .cartao-marca { display: block; }
+        #cartoesLista.selecionando .cartao-item.marcado { border-color: var(--cor-primaria); background: #f0f7ff; }
+        .cartao-seta { color: #c7c7cc; font-size: 22px; line-height: 1; }
+        #cartoesLista.selecionando .cartao-seta { display: none; }
+        .barra-selecao { position: fixed; left: 0; right: 0; bottom: 0; z-index: 900; background: rgba(255,255,255,.97); border-top: 1px solid var(--cor-borda);
+            box-shadow: 0 -6px 20px rgba(0,0,0,.08); padding: 10px max(12px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); }
+        .barra-selecao .bs-topo { display: flex; align-items: center; gap: 8px; max-width: 720px; margin: 0 auto 8px; font-size: 16px; }
+        .barra-selecao .bs-topo b { flex: 1; }
+        .barra-selecao .bs-topo button { width: auto; border: none; background: none; color: var(--cor-primaria); font: inherit; font-size: 15px; font-weight: 600; min-height: 40px; padding: 4px 8px; cursor: pointer; }
+        .barra-selecao .bs-acoes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 720px; margin: 0 auto; }
+        .barra-selecao .bs-acoes button { width: 100%; min-height: 48px; padding: 6px; border: none; border-radius: 12px; background: #f2f2f7; color: var(--cor-primaria);
+            font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+        .barra-selecao .bs-acoes button.perigo { color: #d70015; }
+        .barra-selecao .bs-acoes button:disabled { opacity: .4; cursor: default; }
+        body.com-barra-selecao { padding-bottom: 130px; }
+        .ficha-fundo { position: fixed; inset: 0; z-index: 10000; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; }
+        .ficha { background: #fff; width: 100%; max-width: 560px; max-height: 88vh; overflow-y: auto; border-radius: 20px 20px 0 0;
+            padding: 10px 20px calc(18px + env(safe-area-inset-bottom, 0px)); }
+        .ficha .ficha-pega { width: 40px; height: 5px; border-radius: 3px; background: #d1d1d6; margin: 0 auto 12px; }
+        .ficha h3 { margin: 0 0 4px; font-size: 21px; }
+        .ficha .ficha-sub { font-size: 15px; color: var(--cor-texto-sec); margin-bottom: 12px; }
+        .ficha .ficha-linha { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #f2f2f7; font-size: 16px; }
+        .ficha .ficha-linha span:first-child { color: var(--cor-texto-sec); }
+        .ficha .ficha-linha span:last-child { text-align: right; font-weight: 600; }
+        .ficha .ficha-acoes { display: grid; gap: 8px; margin-top: 16px; }
+        .ficha .ficha-acoes button { width: 100%; min-height: 50px; border: none; border-radius: 14px; font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; background: #f2f2f7; color: var(--cor-primaria); }
+        .ficha .ficha-acoes button.principal { background: var(--cor-primaria); color: #fff; }
+        .ficha .ficha-acoes button.perigo { color: #d70015; }
+        .ficha .ficha-acoes button.fechar { background: none; color: var(--cor-texto-sec); }
+        .aviso-todos-filtro { background: #fff7ed; border: 1px solid #fdba74; color: #7c2d12; border-radius: 10px; padding: 8px 10px; font-size: 14px; margin-bottom: 10px; }
+        /* v147: importar PDF em passos */
+        .passos-import { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; list-style: none; padding: 0; margin: 0 0 14px; counter-reset: passo; }
+        .passos-import li { counter-increment: passo; text-align: center; font-size: 13px; font-weight: 600; color: var(--cor-texto-sec); }
+        .passos-import li::before { content: counter(passo); display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 0 auto 4px;
+            border-radius: 50%; background: #e5e5ea; color: #6e6e73; font-size: 14px; }
+        .passos-import li.feito::before { content: '✓'; background: #34c759; color: #fff; }
+        .passos-import li.atual { color: var(--cor-primaria); }
+        .passos-import li.atual::before { background: var(--cor-primaria); color: #fff; }
+        .import-pronto { text-align: center; padding: 22px 16px; }
+        .import-pronto .ip-icone { font-size: 44px; }
+        .import-pronto h3 { font-size: 21px; margin: 6px 0; }
+        .import-pronto p { font-size: 16px; color: var(--cor-texto-sec); margin: 0 0 14px; }
+        .import-pronto .ip-acoes { display: grid; gap: 8px; max-width: 340px; margin: 0 auto; }
         .mostrar-site { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; margin-top: 6px; font-size: 16px; font-weight: 600; color: var(--cor-texto); cursor: pointer; }
         .nota-nao-aberto { font-size: 14px; line-height: 1.4; color: #92400e; background: #fffbeb; border-radius: 8px; padding: 8px 10px; margin: -2px 0 10px; }
         .salva-sozinho { font-size: 14px; color: var(--cor-texto-sec); text-align: center; margin-top: 10px; }
@@ -693,9 +759,7 @@
         /* LISTA DE CARTÕES */
         /* ============================================ */
         .cartoes-grid {
-            max-height: 500px;
-            overflow-y: auto;
-            padding-right: 4px;
+            padding-right: 0;
         }
 
         .cartao-item {
@@ -1606,7 +1670,7 @@
     <!-- TOP BAR -->
     <!-- ============================================ -->
     <div class="top-bar">
-        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v146</span></div>
+        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v147</span></div>
         <div class="stats">
             <div class="stat" id="bootProgress" style="display:none;">⏳ Carregando… 0%</div>
             <div class="stat" id="totalCartoes">📊 0 cartões</div>
@@ -2050,9 +2114,12 @@
                 <div class="subsecao-painel" data-grupo="cartoes" data-sub="importar" style="display:block;">
                 <div class="card" style="border: 2px solid #0071e3;">
                     <div class="card-header">📄 Importar PDF da Caixa</div>
-                    <div style="font-size: 13px; color: #64748b; margin-bottom: 14px;">
-                        Sobe um ou vários PDFs do app da Caixa ("Comprovante de Aposta Bolão").
-                        Os jogos são lidos direto do texto do PDF — nada de digitar. Confira e confirme antes de gravar.
+                    <ol id="passosImport" class="passos-import" aria-label="Passos">
+                        <li data-passo="1">Bolão</li><li data-passo="2">PDFs</li><li data-passo="3">Revisar</li><li data-passo="4">Pronto</li>
+                    </ol>
+                    <div style="font-size: 15px; color: #6e6e73; margin-bottom: 14px; line-height: 1.45;">
+                        Escolha o bolão e o concurso, depois envie os PDFs do app da Caixa ("Comprovante de Aposta Bolão").
+                        Nada é gravado antes de você conferir e tocar em Confirmar.
                     </div>
 
                     <div class="form-row">
@@ -2136,13 +2203,30 @@
                         <button type="button" id="btnLimparBuscaCartoes" class="btn btn-secondary btn-sm" title="Limpar busca">✕</button>
                     </div>
                     <div id="buscaCartoesInfo" class="busca-cartoes-info"></div>
-                    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px;">
-                        <button id="btnRecarregarLista" class="btn btn-primary btn-sm">🔄 RECARREGAR</button>
-                        <button id="btnExportarExcel" class="btn btn-success btn-sm">📊 EXPORTAR</button>
-                        <button id="btnExcluirSelecionados" class="btn btn-danger btn-sm">🗑️ EXCLUIR</button>
-                        <button id="btnAlterarTipo" class="btn btn-warning btn-sm">🔄 ALTERAR TIPO</button>
-                        <button id="btnAlterarBolao" class="btn btn-sm" style="background: #0f766e; color: white;" title="Muda o bolão dos cartões selecionados (ou de todos da lista filtrada)">🏷️ ALTERAR BOLÃO</button>
-                        <button id="btnVerificarDuplicados" class="btn btn-sm" style="background: #8b5cf6; color: white;">🔍 DUPLICADOS</button>
+                    <!-- v147: no lugar dos 6 botões coloridos — Selecionar (abre a barra de baixo) e ⋯ Mais (ações raras) -->
+                    <div class="lista-barra">
+                        <span id="listaContagem" class="lista-contagem"></span>
+                        <button type="button" id="btnModoSelecionar" class="btn-lista">Selecionar</button>
+                        <div class="mais-wrap">
+                            <button type="button" id="btnMaisLista" class="btn-lista" aria-haspopup="menu" aria-expanded="false" title="Mais ações">⋯</button>
+                            <div id="menuMaisLista" class="menu-mais" role="menu" hidden>
+                                <button type="button" id="btnRecarregarLista" role="menuitem">🔄 Atualizar lista</button>
+                                <button type="button" id="btnExportarExcel" role="menuitem">📊 Baixar planilha</button>
+                                <button type="button" id="btnVerificarDuplicados" role="menuitem">🔍 Procurar repetidos</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="barraSelecao" class="barra-selecao" hidden>
+                        <div class="bs-topo">
+                            <b id="bsQtd">Toque nos cartões para marcar</b>
+                            <button type="button" id="bsTodos">Marcar todos</button>
+                            <button type="button" id="bsCancelar">Cancelar</button>
+                        </div>
+                        <div class="bs-acoes">
+                            <button type="button" id="btnAlterarBolao" disabled>🏷️ Mover</button>
+                            <button type="button" id="btnAlterarTipo" disabled>🔄 Tipo</button>
+                            <button type="button" id="btnExcluirSelecionados" class="perigo" disabled>🗑️ Apagar</button>
+                        </div>
                     </div>
                     <div id="cartoesLista" class="cartoes-grid">
                         <div class="empty-state">Nenhum cartão cadastrado</div>

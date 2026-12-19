@@ -1372,6 +1372,7 @@ function _chipsTrevos(trevos, ok) {
 }
 
 function renderImportacaoPdf() {
+    atualizarPassosImport();  // v147
     const cont = document.getElementById('pdfImportResultados');
     const rodape = document.getElementById('pdfImportRodape');
     if (!cont) return;
@@ -1442,6 +1443,56 @@ function renderImportacaoPdf() {
         const btnLimpar = document.getElementById('btnLimparImportPdf');
         if (btnLimpar) btnLimpar.onclick = limparImportacaoPdf;
     }
+}
+
+// v147: passo atual do importar (1 Bolão · 2 PDFs · 3 Revisar · 4 Pronto)
+function atualizarPassosImport(pronto = false) {
+    const ol = document.getElementById('passosImport');
+    if (!ol) return;
+    const cfg = _importConfigAtual();
+    const atual = pronto ? 4 : pdfImportEstado.length ? 3 : (cfg.concurso && cfg.bolao) ? 2 : 1;
+    ol.querySelectorAll('li').forEach(li => {
+        const n = Number(li.dataset.passo);
+        li.classList.toggle('feito', n < atual || (pronto && n === 4));
+        li.classList.toggle('atual', n === atual && !pronto);
+        if (n === atual) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    });
+}
+
+function mostrarImportPronto(info) {
+    const cont = document.getElementById('pdfImportResultados');
+    const rodape = document.getElementById('pdfImportRodape');
+    if (rodape) rodape.innerHTML = '';
+    if (!cont) return;
+    const extras = [
+        info.dup ? `${info.dup} já existia(m)` : '',
+        info.datados ? `data/hora completada em ${info.datados}` : '',
+        info.erro ? `${info.erro} com erro` : '',
+    ].filter(Boolean).join(' · ');
+    cont.innerHTML = `<div class="card import-pronto">
+        <div class="ip-icone">${info.erro ? '⚠️' : '✅'}</div>
+        <h3>${info.ok} ${info.ok === 1 ? 'cartão cadastrado' : 'cartões cadastrados'}</h3>
+        <p>Bolão <b>${escapeHtml(info.bolao)}</b> · concurso ${escapeHtml(String(info.concurso))}${extras ? `<br>${escapeHtml(extras)}` : ''}</p>
+        <div class="ip-acoes">
+            <button type="button" class="btn btn-primary" id="ipVerLista">📋 Ver na lista</button>
+            <button type="button" class="btn btn-secondary" id="ipMais">📄 Importar mais PDFs</button>
+        </div>
+    </div>`;
+    atualizarPassosImport(true);
+    document.getElementById('ipMais').onclick = () => { cont.innerHTML = ''; atualizarPassosImport(); document.getElementById('pdfImportInput')?.focus(); };
+    document.getElementById('ipVerLista').onclick = () => {
+        cont.innerHTML = '';
+        atualizarPassosImport();
+        irPara('cartoes', 'lista');
+        if (loteriaAdmin !== info.loteria) setLoteriaAdmin(info.loteria);
+        const fc = document.getElementById('filtroConcursoLista');
+        carregarConcursosAdmin();
+        if (fc) fc.value = String(info.concurso);
+        carregarBoloesFiltro();
+        const fb = document.getElementById('filtroBolaoLista'); if (fb) fb.value = info.bolao;
+        const bu = document.getElementById('buscaCartoesLista'); if (bu) bu.value = '';
+        exibirCartoesAdmin();
+    };
 }
 
 function limparImportacaoPdf() {
@@ -1593,6 +1644,7 @@ async function confirmarImportacaoPdf() {
     if (inp) inp.value = '';
     renderImportacaoPdf();
     atualizarUIComCartoesLocais();
+    mostrarImportPronto({ ok, dup, datados, erro, bolao: cfg.bolao, concurso: cfg.concurso, loteria: cfg.loteria });  // v147
 }
 
 // ============================================
@@ -3115,8 +3167,10 @@ function atualizarDicaBolao(id) {
         dica.className = 'dica-bolao ok';
         dica.textContent = `✓ Bolão encontrado · ${n} ${n === 1 ? 'cartão já cadastrado' : 'cartões já cadastrados'}`;
     } else if (r.status === 'vazio') {
+        // v147: escolher tocando, sem digitar
         dica.className = 'dica-bolao';
-        dica.textContent = 'Toque no campo e escolha o bolão na lista.';
+        const lista = [...new Set(titulos)].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+        dica.innerHTML = `Escolha o bolão:<div class="chips-bolao">${lista.map(t => `<button type="button" data-usar="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join('')}</div>`;
     } else if (r.status === 'parecido') {
         dica.className = 'dica-bolao alerta';
         dica.innerHTML = `⚠ Nenhum bolão se chama assim. Você quis dizer <b>${escapeHtml(r.sugestao)}</b>? <button type="button" class="insc-link" data-usar="${escapeHtml(r.sugestao)}">Usar este</button>`;
@@ -3218,8 +3272,12 @@ function exibirCartoesAdmin() {
     
     const container = document.getElementById('cartoesLista');
     if (!container) return;
-    
+    container.classList.toggle('selecionando', _modoSelecao);
+    const contagemEl = document.getElementById('listaContagem');
+    if (contagemEl) contagemEl.textContent = `${cartoesFiltrados.length} ${cartoesFiltrados.length === 1 ? 'cartão' : 'cartões'}`;
+
     if (cartoesFiltrados.length === 0) {
+        atualizarContadorSelecionados();
         container.innerHTML = busca.ativa
             ? `<div class="empty-state">🔎 Nenhum cartão encontrado para "${escapeHtml(textoBusca.trim())}"</div>`
             : `<div class="empty-state">📭 Nenhum cartão da ${(ROTULO_LOTERIA[loteriaAdmin] || loteriaAdmin).toUpperCase()} cadastrado</div>`;
@@ -3235,29 +3293,33 @@ function exibirCartoesAdmin() {
     // bolinha só (.numero-cartao-badge, definida em admin.html), tamanho
     // fixo e legível não importa quantos números o cartão tenha — mais
     // números só ocupam mais linhas (flex-wrap), não ficam menores.
-    for (const cartao of cartoesFiltrados) {
+    // v147: agrupado por bolão (na ordem escolhida); tocar no cartão abre a
+    // ficha (Editar / Mover / Apagar); no modo Selecionar, tocar marca.
+    const grupos = agruparCartoesPorBolao(cartoesFiltrados);
+    const marcadosAntes = new Set([...document.querySelectorAll('.checkbox-cartao:checked')].map(cb => cb.dataset.id));
+    for (const grupo of grupos) {
+    html += `<div class="grupo-bolao-cab"><b>${escapeHtml(grupo.nome)}</b><span>${grupo.cartoes.length} ${grupo.cartoes.length === 1 ? 'cartão' : 'cartões'}</span></div>`;
+    for (const cartao of grupo.cartoes) {
         const dataFormatada = cartao.dataCadastro ? new Date(cartao.dataCadastro).toLocaleDateString('pt-BR') : 'Data não disponível';
         const tipoParticipacao = cartao.tipoParticipacao === 'cota' ? '🎟️ Cota' : '👥 Exclusivo';
         const qtdNumeros = cartao.numeros.length;
+        const marcado = _modoSelecao && marcadosAntes.has(cartao.id);
 
         html += `
-            <div class="cartao-item">
-                <div style="display:flex; align-items:flex-start; gap:12px; flex-wrap:wrap;">
-                    <div><input type="checkbox" class="checkbox-cartao" data-id="${cartao.id}" style="width:22px; height:22px;"></div>
-                    <div style="flex:1; min-width:150px;">
-                        <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+            <div class="cartao-item${marcado ? ' marcado' : ''}" data-id="${cartao.id}">
+                <div style="display:flex; align-items:flex-start; gap:12px;">
+                    <div class="cartao-marca"><input type="checkbox" class="checkbox-cartao" data-id="${cartao.id}" ${marcado ? 'checked' : ''} style="width:24px; height:24px;" aria-label="Marcar cartão"></div>
+                    <div style="flex:1; min-width:0;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                             <div>
-                                <strong>Cartão #${cartao.id ? cartao.id.slice(-6) : '???'}</strong>
+                                <strong style="font-size:16px;">Cartão #${cartao.id ? cartao.id.slice(-6) : '???'}</strong>
                                 <span style="font-size:14px; color:#3c3c43; margin-left:8px;">${tipoParticipacao}</span>
                                 <span style="font-size:14px; color:#6e6e73; margin-left:8px;">${qtdNumeros} números</span>
                             </div>
-                            <div style="display:flex; gap:6px;">
-                                <button class="btn-editar" data-id="${cartao.id}" style="background:#0071e3; color:white; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:14px;">✏️ Editar</button>
-                                <button class="btn-excluir-cartao" data-id="${cartao.id}" style="background:#ef4444; color:white; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:14px;">🗑️ Excluir</button>
-                            </div>
+                            <span class="cartao-seta" aria-hidden="true">›</span>
                         </div>
                         <div style="font-size:15px; color:#3c3c43; margin:6px 0;">
-                            Concurso ${cartao.concurso} · Bolão: <b>${escapeHtml(cartao.bolao || 'Sem Bolão')}</b> · cadastrado ${dataFormatada}
+                            Concurso ${cartao.concurso} · cadastrado ${dataFormatada}
                         </div>
                         ${linhaReciboHtml(cartao.recibo)}
                         <div class="numeros-cartao-lista">
@@ -3272,27 +3334,27 @@ function exibirCartoesAdmin() {
             </div>
         `;
     }
+    }
     container.innerHTML = html;
-    
-    document.querySelectorAll('.btn-editar').forEach(btn => {
-        btn.addEventListener('click', function() {
-            editarCartao(this.dataset.id);
-        });
-    });
 
-    // Achado real do usuário: só existia exclusão em LOTE (marcar
-    // checkbox + botão "EXCLUIR" à parte) — nenhum jeito rápido de
-    // excluir 1 cartão errado sem procurar o checkbox dele na lista.
-    // Botão direto no card, ao lado de Editar, resolve isso (inclusive
-    // pra cartões que acabaram de entrar por importação de PDF — eles
-    // aparecem nesta mesma lista).
-    document.querySelectorAll('.btn-excluir-cartao').forEach(btn => {
-        btn.addEventListener('click', function() {
-            excluirCartaoUnico(this.dataset.id);
+    // v147: um ouvinte só na lista — fora do modo Selecionar, tocar abre a
+    // ficha do cartão (Editar / Mover / Apagar, que antes eram botões em
+    // cada cartão); no modo Selecionar, tocar marca/desmarca.
+    if (!container.dataset.toqueLigado) {
+        container.dataset.toqueLigado = '1';
+        container.addEventListener('click', e => {
+            const item = e.target.closest('.cartao-item');
+            if (!item) return;
+            const cb = item.querySelector('.checkbox-cartao');
+            if (_modoSelecao) {
+                if (e.target !== cb && cb) cb.checked = !cb.checked;
+                item.classList.toggle('marcado', !!(cb && cb.checked));
+                atualizarContadorSelecionados();
+                return;
+            }
+            abrirFichaCartao(item.dataset.id);
         });
-    });
-
-    document.querySelectorAll('.checkbox-cartao').forEach(cb => cb.onchange = atualizarContadorSelecionados);
+    }
     atualizarContadorSelecionados();
     atualizarBadgeTotalCartoes();
     // atualizarPainelConferencia() não é mais chamada aqui — o painel de
@@ -4542,15 +4604,123 @@ async function excluirSelecionados() {
 
 function atualizarContadorSelecionados() {
     const qtd = document.querySelectorAll('.checkbox-cartao:checked').length;
-    const btnExcluir = document.getElementById('btnExcluirSelecionados');
-    if (btnExcluir) {
-        btnExcluir.innerHTML = qtd > 0 ? `🗑️ EXCLUIR (${qtd})` : '🗑️ EXCLUIR';
-        btnExcluir.style.background = qtd > 0 ? '#ef4444' : '#64748b';
+    const total = document.querySelectorAll('.checkbox-cartao').length;
+    const rotulo = document.getElementById('bsQtd');
+    if (rotulo) rotulo.textContent = qtd ? `${qtd} ${qtd === 1 ? 'marcado' : 'marcados'}` : 'Toque nos cartões para marcar';
+    const todos = document.getElementById('bsTodos');
+    if (todos) todos.textContent = total && qtd === total ? 'Desmarcar todos' : 'Marcar todos';
+    ['btnAlterarBolao', 'btnAlterarTipo', 'btnExcluirSelecionados'].forEach(id => {
+        const b = document.getElementById(id);
+        if (b) b.disabled = qtd === 0;
+    });
+}
+
+// ============================================
+// v147: MODO SELECIONAR, MENU ⋯ E FICHA DO CARTÃO
+// ============================================
+var _modoSelecao = false;
+
+// Puro/testável: grupos por bolão na ordem em que aparecem na lista já ordenada.
+function agruparCartoesPorBolao(lista) {
+    const mapa = new Map();
+    for (const c of lista || []) {
+        const nome = (c.bolao || '').trim() || 'Sem Bolão';
+        if (!mapa.has(nome)) mapa.set(nome, []);
+        mapa.get(nome).push(c);
     }
-    const btnAlterar = document.getElementById('btnAlterarTipo');
-    if (btnAlterar) {
-        btnAlterar.innerHTML = qtd > 0 ? `🔄 ALTERAR TIPO (${qtd})` : '🔄 ALTERAR TIPO';
+    return [...mapa].map(([nome, cartoes]) => ({ nome, cartoes }));
+}
+
+function definirModoSelecao(ligar) {
+    _modoSelecao = !!ligar;
+    if (!_modoSelecao) document.querySelectorAll('.checkbox-cartao:checked').forEach(cb => { cb.checked = false; });
+    document.querySelectorAll('.cartao-item.marcado').forEach(el => { if (!_modoSelecao) el.classList.remove('marcado'); });
+    const lista = document.getElementById('cartoesLista');
+    if (lista) lista.classList.toggle('selecionando', _modoSelecao);
+    const barra = document.getElementById('barraSelecao');
+    if (barra) barra.hidden = !_modoSelecao;
+    document.body.classList.toggle('com-barra-selecao', _modoSelecao);
+    const btn = document.getElementById('btnModoSelecionar');
+    if (btn) { btn.textContent = _modoSelecao ? 'Pronto' : 'Selecionar'; btn.classList.toggle('ativo', _modoSelecao); }
+    atualizarContadorSelecionados();
+}
+
+function ligarListaCartoesV147() {
+    const sel = document.getElementById('btnModoSelecionar');
+    if (sel) sel.onclick = () => definirModoSelecao(!_modoSelecao);
+    const canc = document.getElementById('bsCancelar');
+    if (canc) canc.onclick = () => definirModoSelecao(false);
+    const todos = document.getElementById('bsTodos');
+    if (todos) todos.onclick = () => {
+        const cbs = [...document.querySelectorAll('.checkbox-cartao')];
+        const marcar = cbs.some(cb => !cb.checked);
+        cbs.forEach(cb => { cb.checked = marcar; cb.closest('.cartao-item')?.classList.toggle('marcado', marcar); });
+        atualizarContadorSelecionados();
+    };
+    const mais = document.getElementById('btnMaisLista');
+    const menu = document.getElementById('menuMaisLista');
+    if (mais && menu) {
+        const fechar = () => { menu.hidden = true; mais.setAttribute('aria-expanded', 'false'); };
+        mais.onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; mais.setAttribute('aria-expanded', String(!menu.hidden)); };
+        menu.addEventListener('click', fechar);
+        document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.mais-wrap')) fechar(); });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') fechar(); });
     }
+    // sair da aba Meus cartões desliga o modo Selecionar (a barra é fixa na tela)
+    document.addEventListener('click', e => {
+        const aba = e.target.closest('.aba-topo, .menu-item, [data-topo]');
+        if (aba && _modoSelecao && !(aba.dataset.topo === 'cartoes' && aba.dataset.aba === 'lista')) definirModoSelecao(false);
+    }, true);
+}
+
+function abrirFichaCartao(id) {
+    const c = cartoes.find(x => x.id === id);
+    if (!c) return;
+    document.getElementById('fichaCartao')?.remove();
+    const rec = c.recibo;
+    const dh = (d, hr) => d ? `${escapeHtml(d)}${hr ? ' às ' + escapeHtml(hr) : ''}` : '—';
+    const linha = (rot, val) => `<div class="ficha-linha"><span>${rot}</span><span>${val}</span></div>`;
+    const fundo = document.createElement('div');
+    fundo.id = 'fichaCartao';
+    fundo.className = 'ficha-fundo';
+    fundo.innerHTML = `
+        <div class="ficha" role="dialog" aria-modal="true" aria-labelledby="fichaTitulo">
+            <div class="ficha-pega"></div>
+            <h3 id="fichaTitulo">Cartão #${escapeHtml((c.id || '').slice(-6))}</h3>
+            <div class="ficha-sub">${escapeHtml(ROTULO_LOTERIA[c.tipo] || c.tipo || '')} · concurso ${escapeHtml(String(c.concurso))}</div>
+            <div class="numeros-cartao-lista" style="margin-bottom:8px;">${(c.numeros || []).map(n => `<span class="numero-cartao-badge">${String(n).padStart(2, '0')}</span>`).join('')}</div>
+            ${c.trevos ? `<div class="numeros-cartao-lista" style="margin-bottom:8px;">${c.trevos.map(t => `<span class="numero-cartao-badge" style="background:#dcfce7;color:#166534;">🍀${String(t).padStart(2, '0')}</span>`).join('')}</div>` : ''}
+            ${c.mesSorte ? `<div class="numeros-cartao-lista" style="margin-bottom:8px;">${_badgeMesSorte(c.mesSorte)}</div>` : ''}
+            ${linha('Bolão', escapeHtml(c.bolao || 'Sem Bolão'))}
+            ${linha('Tipo', c.tipoParticipacao === 'cota' ? '🎟️ Cota' : '👥 Exclusivo')}
+            ${linha('Aposta', rec ? dh(rec.dataAposta, rec.horaAposta) : '—')}
+            ${linha('Compra', rec ? dh(rec.dataCompra, rec.horaCompra) : '—')}
+            ${rec && rec.cota ? linha('Cota', escapeHtml(rec.cota)) : ''}
+            ${rec && rec.loterica ? linha('Lotérica', escapeHtml(rec.loterica)) : ''}
+            ${linha('Cadastrado', c.dataCadastro ? new Date(c.dataCadastro).toLocaleDateString('pt-BR') : '—')}
+            ${rec ? '' : '<div class="rec-linha rec-falta" style="margin-top:10px;">🧾 Sem data/hora do recibo — reimporte o PDF ou informe à mão.</div>'}
+            <div class="ficha-acoes">
+                <button type="button" class="principal" data-f="editar">✏️ Editar números</button>
+                <button type="button" data-f="mover">🏷️ Mover para outro bolão</button>
+                <button type="button" data-f="data">🧾 ${rec ? 'Corrigir' : 'Informar'} data/hora do recibo</button>
+                <button type="button" class="perigo" data-f="apagar">🗑️ Apagar cartão</button>
+                <button type="button" class="fechar" data-f="fechar">Fechar</button>
+            </div>
+        </div>`;
+    document.body.appendChild(fundo);
+    const fechar = () => fundo.remove();
+    fundo.addEventListener('click', e => {
+        if (e.target === fundo) { fechar(); return; }
+        const b = e.target.closest('[data-f]');
+        if (!b) return;
+        const acao = b.dataset.f;
+        fechar();
+        if (acao === 'editar') editarCartao(id);
+        else if (acao === 'mover') abrirModalAlterarBolao([c]);
+        else if (acao === 'data') informarDataReciboManual(id);
+        else if (acao === 'apagar') excluirCartaoUnico(id);
+    });
+    fundo.querySelector('[data-f="editar"]').focus();
 }
 
 // ============================================
@@ -4597,8 +4767,8 @@ function _alvosTrocaBolao() {
     return { alvos: _cartoesListados.slice(), origem: 'filtro' };
 }
 
-function abrirModalAlterarBolao() {
-    const { alvos, origem } = _alvosTrocaBolao();
+function abrirModalAlterarBolao(alvosForcados) {
+    const { alvos, origem } = Array.isArray(alvosForcados) ? { alvos: alvosForcados, origem: 'um' } : _alvosTrocaBolao();
     if (!alvos.length) {
         showToast('⚠️ Nenhum cartão na lista — filtre o concurso/bolão ou selecione cartões', 'warning');
         return;
@@ -4623,16 +4793,17 @@ function abrirModalAlterarBolao() {
     modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.8); z-index:10001; display:flex; justify-content:center; align-items:flex-start; padding:20px; overflow-y:auto;';
     modal.innerHTML = `
         <div style="background:white; border-radius:20px; max-width:440px; width:100%; padding:22px; margin-top:10px;">
-            <div style="font-weight:bold; font-size:18px; margin-bottom:6px;">🏷️ ALTERAR BOLÃO</div>
+            <div style="font-weight:bold; font-size:19px; margin-bottom:6px;">🏷️ Mover para outro bolão</div>
             <div style="font-size:13px; color:#475569; margin-bottom:10px;">
-                ${alvos.length} cartão(ões) ${origem === 'selecionados' ? 'selecionado(s)' : 'da lista filtrada na tela'}:
+                ${origem === 'filtro' ? `<div class="aviso-todos-filtro">Nenhum cartão marcado: vai mudar <b>todos os ${alvos.length}</b> cartões que estão na lista agora.</div>` : ''}
+                ${alvos.length} cartão(ões) ${origem === 'selecionados' ? 'marcado(s)' : origem === 'um' ? '' : 'da lista na tela'}:
                 <div style="margin-top:4px;">${deOnde}</div>
             </div>
             <label style="font-size:13px; font-weight:600;">Novo nome do bolão</label>
             <input id="novoNomeBolao" list="listaNomesBolao" class="form-control" autocomplete="off" style="width:100%; font-size:16px; margin:4px 0 6px;">
             <datalist id="listaNomesBolao">${nomes.map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist>
             <div id="avisoTrocaBolao" style="font-size:12.5px; min-height:34px; margin-bottom:12px;"></div>
-            <button id="btnConfirmarTrocaBolao" disabled style="width:100%; padding:13px; background:#0071e3; color:white; border:none; border-radius:12px; font-weight:bold; font-size:15px; cursor:pointer; opacity:.5;">Alterar</button>
+            <button id="btnConfirmarTrocaBolao" disabled style="width:100%; padding:13px; background:#0071e3; color:white; border:none; border-radius:12px; font-weight:bold; font-size:16px; cursor:pointer; opacity:.5;">Mover</button>
             <button id="btnCancelarTrocaBolao" style="width:100%; padding:10px; background:transparent; color:#64748b; border:none; font-size:13px; cursor:pointer;">Cancelar</button>
         </div>`;
     document.body.appendChild(modal);
@@ -7887,7 +8058,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnExcluirSelecionados) btnExcluirSelecionados.onclick = excluirSelecionados;
     if (btnAlterarTipo) btnAlterarTipo.onclick = abrirModalAlterarTipo;
     const btnAlterarBolao = document.getElementById('btnAlterarBolao');
-    if (btnAlterarBolao) btnAlterarBolao.onclick = abrirModalAlterarBolao;
+    if (btnAlterarBolao) btnAlterarBolao.onclick = () => abrirModalAlterarBolao();
+    ligarListaCartoesV147();
+    ['pdfImportConcurso', 'pdfImportBolao'].forEach(id => document.getElementById(id)?.addEventListener('input', () => atualizarPassosImport()));
+    atualizarPassosImport();
     if (btnSalvarPix) btnSalvarPix.onclick = salvarPixConfig;
     const btnSalvarLimiteAlerta = document.getElementById('btnSalvarLimiteAlerta');
     if (btnSalvarLimiteAlerta) btnSalvarLimiteAlerta.onclick = salvarLimiteAlertaSaldoBaixo;

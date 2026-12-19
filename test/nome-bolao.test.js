@@ -47,3 +47,11 @@ test('cartões órfãos: só da loteria, recentes, fora dos bolões e não ignor
     [{ nome: 'Mega da Virada Cotas', qtd: 3 }, { nome: 'Sem Bolão', qtd: 1 }]);
   assert.deepEqual(plano(admin.cartoesOrfaos(lista, [], 'mega', agora)), []);  // bolões não carregados: sem aviso
 });
+
+test('v147: lista agrupada por bolão na ordem da lista, vazio vira Sem Bolão', () => {
+    const g = admin.agruparCartoesPorBolao([
+        { id: 'a', bolao: 'B' }, { id: 'b', bolao: 'A' }, { id: 'c', bolao: 'B ' }, { id: 'd' },
+    ]);
+    assert.deepEqual(plano(g.map(x => [x.nome, x.cartoes.map(c => c.id)])), [['B', ['a', 'c']], ['A', ['b']], ['Sem Bolão', ['d']]]);
+    assert.deepEqual(plano(admin.agruparCartoesPorBolao([])), []);
+});
