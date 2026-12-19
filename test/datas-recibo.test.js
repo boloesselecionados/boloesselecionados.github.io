@@ -92,3 +92,24 @@ test('v148: sem recibo, vale a data da importação; sem nenhuma, nada', () => {
   assert.equal(admin._chaveDataCartao({ dataCadastro: new Date(2026, 10, 7, 14, 5).toISOString() }), '20261107 140500');
   assert.equal(admin._chaveDataCartao({ recibo: { dataCompra: '01/11/2026', horaCompra: '09:00:00' }, dataCadastro: new Date(2026, 10, 7).toISOString() }), '20261101 090000');
 });
+
+test('v149: premiado traz a nossa parte (cota = prêmio × nossas ÷ total; exclusivo = tudo)', () => {
+  const res = { numeros: [2, 14, 18, 31, 35, 40] };
+  const rateio = [{ faixa: 1, descricao: '6 acertos', valor: 0 }, { faixa: 2, descricao: '5 acertos', valor: 0 }, { faixa: 3, descricao: '4 acertos', valor: 1000 }];
+  const cartoes = [
+    { id: 'x', tipo: 'mega', concurso: '9', bolao: 'B', tipoParticipacao: 'cota', numeros: [2, 14, 18, 31, 50, 51] },
+    { id: 'y', tipo: 'mega', concurso: '9', bolao: 'B', tipoParticipacao: 'exclusivo', numeros: [2, 14, 18, 31, 52, 53] },
+    { id: 'z', tipo: 'mega', concurso: '9', bolao: 'B', tipoParticipacao: 'cota', numeros: [2, 14, 18, 31, 54, 55] },
+  ];
+  const chave = admin._chaveCartaoGerencial(cartoes[0]);
+  const grupos = [{ loteria: 'mega', concurso: '9', cotasTotal: 10, recibos: { r1: 2, r2: 1 }, chaves: [chave] }];
+  const r = plano(admin.consolidarConcurso('mega', cartoes, res, rateio, grupos, '9'));
+  const p = id => r.premiados.find(q => q.cartao.id === id);
+  assert.equal(p('x').bruto, 1000);
+  assert.equal(p('x').nossa, 300);
+  assert.deepEqual(p('x').cotas, { nossas: 3, total: 10 });
+  assert.equal(p('y').nossa, 1000);
+  assert.equal(p('z').nossa, null);  // cota sem recibo registrado: não inventa
+  assert.match(admin._nossaParteHtml(p('x')), /NOSSA PARTE · 3 de 10 cotas.*R\$\s?300,00.*prêmio do cartão R\$\s?1\.?000,00/s);
+  assert.match(admin._nossaParteHtml(p('z')), /faltam as cotas do recibo/);
+});

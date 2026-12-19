@@ -9711,6 +9711,11 @@ function consolidarConcurso(loteria, cartoesConcurso, res, faixasRateio, grupos,
             const premios = faixas.filter(f => qtds[f.faixa]).map(f => ({ rotulo: f.rotulo, qtd: qtds[f.faixa], valor: f.valor }));
             premiados.push({
                 cartao: c, bolao: nome, melhor, premios, bruto: Math.round(bruto * 100) / 100,
+                // v149: nossa parte do prêmio deste cartão (o que cai na conta ao sacar).
+                // Exclusivo = tudo; cota = prêmio × nossas cotas ÷ cotas do bolão; sem cotas registradas = null.
+                nossa: fr ? Math.round(bruto * fr.fracao * 100) / 100 : null,
+                cotas: ehCota && fr ? { nossas: fr.nossas, total: fr.total } : null,
+                valorIndisponivel: Object.keys(qtds).some(fx => { const f = faixas.find(x => String(x.faixa) === String(fx)); return !f || f.valor === null || f.valor <= 0; }),
                 loterica: (c.recibo && c.recibo.loterica) || (fr && fr.loterica) || null
             });
         }
@@ -9877,6 +9882,17 @@ async function _consRenderizar() {
     if (btnCopPrem) btnCopPrem.onclick = () => _copiarListaPremiados(loteria, concurso, r, _consCache.nomesLot || {});
 }
 
+// v149: bloco da direita do cartão premiado — NOSSA PARTE grande, prêmio do cartão embaixo.
+function _nossaParteHtml(p) {
+    if (p.valorIndisponivel && !(p.bruto > 0)) return `<div class="prem-nossa"><div class="pn-falta">valor do prêmio ainda não divulgado</div></div>`;
+    const total = p.bruto > 0 ? `<div class="pn-total">prêmio do cartão ${_brl(p.bruto)}${p.valorIndisponivel ? ' + faixa sem valor' : ''}</div>` : '';
+    if (p.nossa === null || p.nossa === undefined) {
+        return `<div class="prem-nossa"><div class="pn-falta">nossa parte: faltam as cotas do recibo</div>${total}</div>`;
+    }
+    const quem = p.cotas ? `${p.cotas.nossas} de ${p.cotas.total} cotas` : 'cartão inteiro nosso';
+    return `<div class="prem-nossa"><div class="pn-rot">NOSSA PARTE · ${quem}</div><div class="pn-valor">${_brl(p.nossa)}</div>${total}</div>`;
+}
+
 // v145: painel "cartões premiados — para resgatar na Caixa". Letra grande,
 // 1 bloco por bolão, cartões em ordem de data/hora da compra.
 function painelPremiadosHtml(loteria, res, r, nomesLot) {
@@ -9897,7 +9913,7 @@ function painelPremiadosHtml(loteria, res, r, nomesLot) {
         return `<div class="prem-cartao">
             <div class="prem-cab"><span class="prem-num">${i + 1}</span>
                 <span class="prem-premios">${p.premios.map(x => `${x.qtd} × ${escapeHtml(x.rotulo)}`).join(' · ')}</span>
-                ${p.bruto > 0 ? `<span class="prem-valor">${_brl(p.bruto)}</span>` : ''}</div>
+                ${_nossaParteHtml(p)}</div>
             ${rec ? `<div class="prem-datas">
                 <div><div class="prem-rot">DATA DA COMPRA</div><div class="prem-dh">${dataHora(rec.dataCompra, rec.horaCompra)}</div></div>
                 <div><div class="prem-rot">DATA DA APOSTA</div><div class="prem-dh">${dataHora(rec.dataAposta, rec.horaAposta)}</div></div>
@@ -9913,6 +9929,11 @@ function painelPremiadosHtml(loteria, res, r, nomesLot) {
     };
     return `<div class="prem-painel">
         <div class="prem-titulo">🏆 CARTÕES PREMIADOS — PARA RESGATAR NA CAIXA</div>
+        ${(() => {
+            const soma = lista.reduce((s, p) => s + (p.nossa || 0), 0);
+            const faltam = lista.filter(p => p.nossa === null || p.nossa === undefined).length;
+            return soma > 0 ? `<div class="prem-total-nossa">Nossa parte: ${_brl(Math.round(soma * 100) / 100)} <span>a sacar${faltam ? ` · fora ${faltam} cartão(ões) sem cotas registradas` : ''}</span></div>` : '';
+        })()}
         <div class="prem-resumo">${lista.length} ${lista.length === 1 ? 'cartão premiado' : 'cartões premiados'} em ${porBolao.length} ${porBolao.length === 1 ? 'bolão' : 'bolões'} · ordenados pela data/hora da compra · dezenas sorteadas em verde
 </div>
         <button type="button" class="btn btn-secondary btn-sm" id="btnPremCopiar">📋 Copiar lista de resgate</button>
@@ -9934,6 +9955,7 @@ function _copiarListaPremiados(loteria, concurso, r, nomesLot) {
         t += rec ? ` — compra ${rec.dataCompra || '?'} ${rec.horaCompra || ''} · aposta ${rec.dataAposta || '?'} ${rec.horaAposta || ''}`.replace(/\s+·/g, ' ·') : imp ? ` — importado em ${imp.data} ${imp.hora}` : '';
         if (p.loterica) t += ` · ${rotuloLoterica(p.loterica, nomesLot)}`;
         if (rec && rec.cota) t += ` · cota ${rec.cota}`;
+        if (p.nossa !== null && p.nossa !== undefined) t += ` · NOSSA PARTE ${_brl(p.nossa)}${p.bruto > 0 ? ` (prêmio ${_brl(p.bruto)})` : ''}`;
         t += ` · ${(p.cartao.numeros || []).map(n => String(n).padStart(2, '0')).join(' ')}\n`;
     });
     navigator.clipboard.writeText(t)

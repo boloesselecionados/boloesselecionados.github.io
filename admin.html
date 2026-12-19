@@ -1407,6 +1407,15 @@
         .prem-num { background: #15803d; color: #fff; border-radius: 50%; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; }
         .prem-premios { font-size: 18px; font-weight: 800; color: #14532d; flex: 1; min-width: 140px; }
         .prem-valor { font-size: 16px; font-weight: 700; color: #166534; }
+        /* v149: em destaque a NOSSA PARTE (o que cai na conta ao sacar); o prêmio do cartão vem embaixo */
+        .prem-nossa { text-align: right; margin-left: auto; }
+        .prem-nossa .pn-rot { font-size: 12px; font-weight: 700; color: #475569; letter-spacing: .3px; }
+        .prem-nossa .pn-valor { font-size: 28px; font-weight: 800; color: #15803d; line-height: 1.1; font-variant-numeric: tabular-nums; }
+        .prem-nossa .pn-total { font-size: 14px; color: #475569; }
+        .prem-nossa .pn-falta { font-size: 14px; font-weight: 700; color: #b45309; max-width: 220px; }
+        .prem-total-nossa { font-size: 20px; font-weight: 800; color: #14532d; margin: 6px 0 2px; }
+        .prem-total-nossa span { font-size: 14px; font-weight: 600; color: #475569; }
+        .prem-info .insc-link { width: auto; display: inline; padding: 2px 6px; }
         .prem-datas { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin-bottom: 8px; }
         .prem-datas > div { background: #ecfdf5; border-radius: 8px; padding: 8px 10px; }
         .prem-rot { font-size: 12px; font-weight: 700; color: #475569; letter-spacing: .3px; }
@@ -1691,7 +1700,7 @@
     <!-- TOP BAR -->
     <!-- ============================================ -->
     <div class="top-bar">
-        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v148</span></div>
+        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v149</span></div>
         <div class="stats">
             <div class="stat" id="bootProgress" style="display:none;">⏳ Carregando… 0%</div>
             <div class="stat" id="totalCartoes">📊 0 cartões</div>
