@@ -1518,6 +1518,23 @@ function dadosReciboCartao(r) {
     return rec;
 }
 
+// v148: cartão sem data do recibo (importado antes da v145) usa o dia em
+// que foi cadastrado no sistema (dataCadastro). Sem isso também: null.
+function dataImportacaoCartao(c) {
+    if (!c || !c.dataCadastro) return null;
+    const d = new Date(c.dataCadastro);
+    if (isNaN(d)) return null;
+    const p = n => String(n).padStart(2, '0');
+    return { data: `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`, hora: `${p(d.getHours())}:${p(d.getMinutes())}` };
+}
+// Chave de ordem de um cartão: recibo; sem recibo, a data da importação.
+function _chaveDataCartao(c) {
+    const k = _chaveDataRecibo(c && c.recibo);
+    if (k) return k;
+    const imp = dataImportacaoCartao(c);
+    return imp ? _chaveDataRecibo({ dataCompra: imp.data, horaCompra: imp.hora }) : '';
+}
+
 // Chave ordenável "aaaammdd hhmmss" (compra; sem compra, a aposta).
 function _chaveDataRecibo(rec, campo = null) {
     if (!rec) return '';
@@ -3319,9 +3336,9 @@ function exibirCartoesAdmin() {
                             <span class="cartao-seta" aria-hidden="true">›</span>
                         </div>
                         <div style="font-size:15px; color:#3c3c43; margin:6px 0;">
-                            Concurso ${cartao.concurso} · cadastrado ${dataFormatada}
+                            Concurso ${cartao.concurso}${cartao.recibo ? ` · cadastrado ${dataFormatada}` : ""}
                         </div>
-                        ${linhaReciboHtml(cartao.recibo)}
+                        ${linhaReciboHtml(cartao.recibo, cartao)}
                         <div class="numeros-cartao-lista">
                             ${cartao.numeros.map(n => `<span class="numero-cartao-badge${busca.numeros.has(n) ? ' numero-buscado' : ''}">${n.toString().padStart(2,'0')}</span>`).join('')}
                         </div>
@@ -3357,6 +3374,7 @@ function exibirCartoesAdmin() {
     }
     atualizarContadorSelecionados();
     atualizarBadgeTotalCartoes();
+    atualizarAtalhosCartoes();  // v148
     // atualizarPainelConferencia() não é mais chamada aqui — o painel de
     // conferência saiu da aba Cartões (ganhou seção própria, pedido do
     // usuário 03/11) e não depende mais de qual loteria está filtrada
@@ -3370,8 +3388,12 @@ function exibirCartoesAdmin() {
 }
 
 // v145: data/hora do recibo da Caixa (aposta e compra) num cartão.
-function linhaReciboHtml(rec) {
-    if (!rec) return `<div class="rec-linha rec-falta">🧾 sem data/hora do recibo — reimporte o PDF para completar</div>`;
+function linhaReciboHtml(rec, cartao) {
+    if (!rec) {
+        // v148: sem recibo, vale o dia em que foi importado; sem isso, nada (pedido do usuário)
+        const imp = dataImportacaoCartao(cartao);
+        return imp ? `<div class="rec-linha">🧾 Importado em <strong>${imp.data}</strong> às <strong>${imp.hora}</strong></div>` : '';
+    }
     const dh = (d, h) => d ? `<strong>${escapeHtml(d)}</strong>${h ? ` às <strong>${escapeHtml(h)}</strong>` : ''}` : '—';
     return `<div class="rec-linha">🧾 Aposta ${dh(rec.dataAposta, rec.horaAposta)} · Compra ${dh(rec.dataCompra, rec.horaCompra)}${rec.cota ? ` · cota ${escapeHtml(rec.cota)}` : ''}${rec.manual ? ' · <em>informada à mão</em>' : ''}</div>`;
 }
@@ -3574,6 +3596,16 @@ function mostrarSubsecao(grupo, nome) {
 // ============================================
 // SALVAR CONFIG BOLÕES
 // ============================================
+// v148: várias mudanças seguidas (ex.: ligar um destaque desliga os outros)
+// viram 1 gravação só.
+var _timerSalvarBoloes = null;
+function agendarSalvarBoloes() {
+    clearTimeout(_timerSalvarBoloes);
+    const ind = document.getElementById('salvoBoloes');
+    if (ind) { ind.className = 'salva-sozinho salvando'; ind.textContent = 'Salvando…'; }
+    _timerSalvarBoloes = setTimeout(() => salvarConfigBoloes(), 300);
+}
+
 async function salvarConfigBoloes() {
     const checkboxes = document.querySelectorAll('.checkbox-bolao:checked');
     const idsSelecionados = Array.from(checkboxes).map(cb => cb.dataset.id);
@@ -3626,9 +3658,15 @@ async function salvarConfigBoloes() {
             estrategia: estrategiaMap,
             metadados: metadadosMap
         }, { merge: true });
-        showToast('✅ Configurações salvas!', 'success');
+        const ind = document.getElementById('salvoBoloes');
+        if (ind) {
+            ind.className = 'salva-sozinho salvo';
+            ind.textContent = `✓ Salvo às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} — já vale no site.`;
+        } else showToast('✅ Configurações salvas!', 'success');
     } catch (error) {
         console.error('Erro ao salvar:', error);
+        const ind = document.getElementById('salvoBoloes');
+        if (ind) { ind.className = 'salva-sozinho erro'; ind.textContent = '❌ Não salvou — confira a internet e mude de novo.'; }
         showToast('❌ Erro ao salvar', 'error');
     }
 }
@@ -3811,11 +3849,13 @@ async function carregarBoloesParaGerenciar() {
                     <!-- Ações — botões padronizados (.btn), não mais pills
                          com tamanho/estilo próprios divergindo do resto do
                          painel. -->
-                    <div style="display: flex; gap: 8px; justify-content: flex-end;">
+                    <div class="compartilhar-rot">Compartilhar no grupo</div>
+                    <div class="compartilhar-linha">
                         <button type="button" class="btn btn-success btn-sm" data-id="${escapeHtml(bolao.id)}" onclick="copiarLinkCartoesBolao(this.dataset.id)">🔗 Link dos cartões</button>
                         <button class="btn-link-participantes btn btn-primary btn-sm" data-id="${bolao.id}" data-titulo="${escapeHtml(bolao.titulo)}">📋 Link participantes</button>
-                        <button class="btn-excluir-bolao btn btn-danger btn-sm" data-id="${bolao.id}" data-titulo="${escapeHtml(bolao.titulo)}">🗑️ Excluir</button>
                     </div>
+                    ${atalhosBolaoHtml(bolao, 'site')}
+                    <button class="btn-excluir-bolao excluir-bolao-link" data-id="${bolao.id}" data-titulo="${escapeHtml(bolao.titulo)}">Excluir bolão…</button>
                 </div>
             `;
         }
@@ -3862,6 +3902,10 @@ async function carregarBoloesParaGerenciar() {
                         if (checkboxSelecao && !checkboxSelecao.checked) {
                             checkboxSelecao.checked = true;
                         }
+                        // v148: o site mostra 1 destaque só — ligar um desliga os outros
+                        document.querySelectorAll('.checkbox-destaque:checked').forEach(outro => {
+                            if (outro !== this) { outro.checked = false; outro.dispatchEvent(new Event('change')); }
+                        });
                     } else {
                         if (slider) slider.style.background = '#cbd5e1';
                         if (thumb) {
@@ -3879,7 +3923,7 @@ async function carregarBoloesParaGerenciar() {
                         }
                     }
                 }
-                setTimeout(() => salvarConfigBoloes(), 100);
+                agendarSalvarBoloes();
             });
         });
         
@@ -3892,13 +3936,13 @@ async function carregarBoloesParaGerenciar() {
                     destaqueCheck.checked = false;
                     destaqueCheck.dispatchEvent(new Event('change'));
                 }
-                setTimeout(() => salvarConfigBoloes(), 100);
+                agendarSalvarBoloes();
             });
         });
         
         document.querySelectorAll('.status-select, .data-limite-input, .estrategia-textarea').forEach(el => {
             el.addEventListener('change', () => {
-                setTimeout(() => salvarConfigBoloes(), 100);
+                agendarSalvarBoloes();
             });
         });
         
@@ -4673,6 +4717,59 @@ function ligarListaCartoesV147() {
     }, true);
 }
 
+// v148: atalhos entre as telas de um mesmo bolão (Pessoas ↔ Cartões ↔ Dinheiro ↔ No site)
+function atalhosBolaoHtml(bolao, onde, atrasados = 0) {
+    const titulo = (bolao && bolao.titulo) || '';
+    const t = escapeHtml(titulo);
+    const bts = [];
+    bts.push(`<button type="button" data-atalho="cartoes" data-titulo="${t}">${rotuloAtalhoCartoes(titulo)}</button>`);
+    if (onde !== 'pessoas') bts.push(`<button type="button" data-atalho="pessoas" data-id="${escapeHtml(bolao.id || '')}">👥 Pessoas</button>`);
+    if (onde !== 'site') bts.push(`<button type="button" data-atalho="site">🌐 Como aparece no site</button>`);
+    if (onde === 'pessoas' && atrasados) bts.push(`<button type="button" data-atalho="cobrar">💰 Cobrar ${atrasados} em atraso</button>`);
+    return `<div class="atalhos-bolao">${bts.join('')}</div>`;
+}
+
+function rotuloAtalhoCartoes(titulo) {
+    const n = cartoes.filter(c => (c.bolao || '').trim() === String(titulo).trim()).length;
+    return `📋 ${n ? `Ver os ${n} ${n === 1 ? 'cartão' : 'cartões'}` : 'Ver cartões'}`;
+}
+// os bolões costumam carregar antes dos cartões: acerta a contagem depois
+function atualizarAtalhosCartoes() {
+    document.querySelectorAll('[data-atalho="cartoes"]').forEach(b => { b.textContent = rotuloAtalhoCartoes(b.dataset.titulo || ''); });
+}
+
+function verCartoesDoBolao(titulo) {
+    const meus = cartoes.filter(c => (c.bolao || '').trim() === String(titulo).trim());
+    irPara('cartoes', 'lista');
+    if (meus.length && !meus.some(c => (c.tipo || 'mega') === loteriaAdmin)) setLoteriaAdmin(meus[0].tipo || 'mega');
+    const fc = document.getElementById('filtroConcursoLista'); if (fc) fc.value = 'todos';
+    carregarBoloesFiltro();
+    const fb = document.getElementById('filtroBolaoLista');
+    if (fb) fb.value = [...fb.options].some(o => o.value === titulo) ? titulo : 'todos';
+    const bu = document.getElementById('buscaCartoesLista'); if (bu) bu.value = '';
+    exibirCartoesAdmin();
+}
+
+document.addEventListener('click', e => {
+    const b = e.target.closest('[data-atalho]');
+    if (b) {
+        const a = b.dataset.atalho;
+        if (a === 'cartoes') verCartoesDoBolao(b.dataset.titulo || '');
+        else if (a === 'site') irPara('boloes', 'site');
+        else if (a === 'cobrar') irPara('dinheiro', 'atrasados');
+        else if (a === 'pessoas') { if (b.dataset.id) abrirDetalhesDoBolao(b.dataset.id); else irPara('boloes', 'situacao'); }
+        return;
+    }
+    const ir = e.target.closest('#oqueFazer [data-ir]');
+    if (ir) {
+        const [topo, aba] = ir.dataset.ir.split('/');
+        document.getElementById('oqueFazer').open = false;
+        irPara(topo, aba);
+        if (ir.dataset.selecionar && !_modoSelecao) definirModoSelecao(true);
+        if (ir.dataset.foco) setTimeout(() => document.getElementById(ir.dataset.foco)?.focus(), 50);
+    }
+});
+
 function abrirFichaCartao(id) {
     const c = cartoes.find(x => x.id === id);
     if (!c) return;
@@ -4693,16 +4790,15 @@ function abrirFichaCartao(id) {
             ${c.mesSorte ? `<div class="numeros-cartao-lista" style="margin-bottom:8px;">${_badgeMesSorte(c.mesSorte)}</div>` : ''}
             ${linha('Bolão', escapeHtml(c.bolao || 'Sem Bolão'))}
             ${linha('Tipo', c.tipoParticipacao === 'cota' ? '🎟️ Cota' : '👥 Exclusivo')}
-            ${linha('Aposta', rec ? dh(rec.dataAposta, rec.horaAposta) : '—')}
-            ${linha('Compra', rec ? dh(rec.dataCompra, rec.horaCompra) : '—')}
+            ${rec ? linha('Aposta', dh(rec.dataAposta, rec.horaAposta)) : ''}
+            ${rec ? linha('Compra', dh(rec.dataCompra, rec.horaCompra)) : ''}
             ${rec && rec.cota ? linha('Cota', escapeHtml(rec.cota)) : ''}
             ${rec && rec.loterica ? linha('Lotérica', escapeHtml(rec.loterica)) : ''}
-            ${linha('Cadastrado', c.dataCadastro ? new Date(c.dataCadastro).toLocaleDateString('pt-BR') : '—')}
-            ${rec ? '' : '<div class="rec-linha rec-falta" style="margin-top:10px;">🧾 Sem data/hora do recibo — reimporte o PDF ou informe à mão.</div>'}
+            ${(() => { const imp = dataImportacaoCartao(c); return imp ? linha(rec ? 'Cadastrado' : 'Importado em', `${imp.data} às ${imp.hora}`) : ''; })()}
             <div class="ficha-acoes">
                 <button type="button" class="principal" data-f="editar">✏️ Editar números</button>
                 <button type="button" data-f="mover">🏷️ Mover para outro bolão</button>
-                <button type="button" data-f="data">🧾 ${rec ? 'Corrigir' : 'Informar'} data/hora do recibo</button>
+                <button type="button" data-f="data">🧾 ${rec ? 'Corrigir' : 'Informar'} data/hora da compra</button>
                 <button type="button" class="perigo" data-f="apagar">🗑️ Apagar cartão</button>
                 <button type="button" class="fechar" data-f="fechar">Fechar</button>
             </div>
@@ -9259,6 +9355,7 @@ function _detRenderizar() {
             <div>💵 Falta receber até o fim do bolão: <strong>${_brl(r.aberto)}</strong> · ✅ ${r.quitados} quitado(s)</div>
             <div>🎫 ${cartoesBolao.length ? `${cartoesBolao.length} cartão(ões) cadastrado(s) · concurso(s) ${concursos.slice(0, 6).join(', ')}${concursos.length > 6 ? '…' : ''}` : 'Nenhum cartão cadastrado no site para este bolão'}</div>
             ${cartoesBolao.length ? `<div><button type="button" class="btn btn-primary btn-sm det-link-cartoes" data-id="${escapeHtml(b.id)}" onclick="copiarLinkCartoesBolao(this.dataset.id)">🔗 Copiar link dos cartões</button></div>` : ''}
+            ${atalhosBolaoHtml(b, 'pessoas', r.atrasados)}
             ${pendSite.length ? `<div class="det-aviso">⏳ Aguardando o desktop: ${[
                 pendInsc.length ? `${pendInsc.length} inscrição(ões) feita(s) no site (${pendInsc.map(x => escapeHtml(x.nome || '')).join(', ')}), que ainda não aparecem na lista` : '',
                 pendPag.length ? `${pendPag.length} pagamento(s) lançado(s) no site, que já contam nos valores` : ''
@@ -9633,7 +9730,7 @@ function consolidarConcurso(loteria, cartoesConcurso, res, faixasRateio, grupos,
     // bolão, pela data/hora da compra — sem data vão pro fim.
     const ordemBolao = new Map(boloes.map((b, i) => [b.nome, i]));
     premiados.sort((x, y) => (ordemBolao.get(x.bolao) - ordemBolao.get(y.bolao))
-        || (() => { const a = _chaveDataRecibo(x.cartao.recibo) || '~', b = _chaveDataRecibo(y.cartao.recibo) || '~'; return a < b ? -1 : a > b ? 1 : 0; })()
+        || (() => { const a = _chaveDataCartao(x.cartao) || '~', b = _chaveDataCartao(y.cartao) || '~'; return a < b ? -1 : a > b ? 1 : 0; })()
         || (y.melhor.ordem - x.melhor.ordem));
     return { faixas, boloes, total: arred(total), premiados };
 }
@@ -9787,7 +9884,6 @@ function painelPremiadosHtml(loteria, res, r, nomesLot) {
     if (!lista.length) return '';
     const sorteados = new Set([...(res.numeros || []), ...(res.numeros2 || [])]);
     const trevosSort = new Set(res.trevos || []);
-    const semData = lista.filter(p => !p.cartao.recibo).length;
     const porBolao = [];
     lista.forEach(p => {
         let g = porBolao.find(x => x.nome === p.bolao);
@@ -9798,18 +9894,19 @@ function painelPremiadosHtml(loteria, res, r, nomesLot) {
     const cartaoHtml = (p, i) => {
         const c = p.cartao, rec = c.recibo;
         const lot = p.loterica ? rotuloLoterica(p.loterica, nomesLot) : null;
-        return `<div class="prem-cartao${rec ? '' : ' sem-data'}">
+        return `<div class="prem-cartao">
             <div class="prem-cab"><span class="prem-num">${i + 1}</span>
                 <span class="prem-premios">${p.premios.map(x => `${x.qtd} × ${escapeHtml(x.rotulo)}`).join(' · ')}</span>
                 ${p.bruto > 0 ? `<span class="prem-valor">${_brl(p.bruto)}</span>` : ''}</div>
             ${rec ? `<div class="prem-datas">
                 <div><div class="prem-rot">DATA DA COMPRA</div><div class="prem-dh">${dataHora(rec.dataCompra, rec.horaCompra)}</div></div>
                 <div><div class="prem-rot">DATA DA APOSTA</div><div class="prem-dh">${dataHora(rec.dataAposta, rec.horaAposta)}</div></div>
-            </div>` : `<div class="prem-sem">⚠ Sem data/hora do recibo — reimporte o PDF deste bolão (os cartões já cadastrados são completados) ou
-                <button type="button" class="insc-link" data-prem-data="${escapeHtml(c.id || '')}">📅 informar à mão</button></div>`}
+            </div>` : (() => { const imp = dataImportacaoCartao(c); return imp ? `<div class="prem-datas">
+                <div><div class="prem-rot">DATA DA IMPORTAÇÃO</div><div class="prem-dh">${dataHora(imp.data, imp.hora)}</div></div>
+            </div>` : ''; })()}
             <div class="prem-info">${[lot ? `🏪 ${escapeHtml(lot)}` : '', rec && rec.cota ? `🎟 cota ${escapeHtml(rec.cota)}` : '',
                 `Cartão #${escapeHtml(c.id ? c.id.slice(-6) : '???')}`, `${(c.numeros || []).length} dezenas`,
-                rec && rec.manual ? '<em>data informada à mão</em>' : ''].filter(Boolean).join(' · ')}${rec ? ` <button type="button" class="insc-link" data-prem-data="${escapeHtml(c.id || '')}">✏️</button>` : ''}</div>
+                rec && rec.manual ? '<em>data informada à mão</em>' : ''].filter(Boolean).join(' · ')} <button type="button" class="insc-link" data-prem-data="${escapeHtml(c.id || '')}" title="Informar/corrigir data da compra">✏️</button></div>
             <div class="prem-dezenas">${(c.numeros || []).map(n => `<span class="prem-bola${sorteados.has(n) ? ' acerto' : ''}">${String(n).padStart(2, '0')}</span>`).join('')}
                 ${(c.trevos || []).map(t => `<span class="prem-bola trevo${trevosSort.has(t) ? ' acerto' : ''}">🍀${t}</span>`).join('')}</div>
         </div>`;
@@ -9817,7 +9914,7 @@ function painelPremiadosHtml(loteria, res, r, nomesLot) {
     return `<div class="prem-painel">
         <div class="prem-titulo">🏆 CARTÕES PREMIADOS — PARA RESGATAR NA CAIXA</div>
         <div class="prem-resumo">${lista.length} ${lista.length === 1 ? 'cartão premiado' : 'cartões premiados'} em ${porBolao.length} ${porBolao.length === 1 ? 'bolão' : 'bolões'} · ordenados pela data/hora da compra · dezenas sorteadas em verde
-            ${semData ? `<div class="prem-alerta">⚠ ${semData} sem data/hora do recibo</div>` : ''}</div>
+</div>
         <button type="button" class="btn btn-secondary btn-sm" id="btnPremCopiar">📋 Copiar lista de resgate</button>
         ${porBolao.map(g => `<div class="prem-bolao">
             <div class="prem-bolao-nome">${escapeHtml(g.nome)} <span>· ${g.itens.length} ${g.itens.length === 1 ? 'cartão' : 'cartões'}</span></div>
@@ -9832,8 +9929,9 @@ function _copiarListaPremiados(loteria, concurso, r, nomesLot) {
     (r.premiados || []).forEach(p => {
         if (p.bolao !== atual) { atual = p.bolao; t += `\n*${p.bolao}*\n`; }
         const rec = p.cartao.recibo;
+        const imp = rec ? null : dataImportacaoCartao(p.cartao);
         t += `• ${p.premios.map(x => `${x.qtd} × ${x.rotulo}`).join(', ')}`;
-        t += rec ? ` — compra ${rec.dataCompra || '?'} ${rec.horaCompra || ''} · aposta ${rec.dataAposta || '?'} ${rec.horaAposta || ''}`.replace(/\s+·/g, ' ·') : ' — SEM DATA';
+        t += rec ? ` — compra ${rec.dataCompra || '?'} ${rec.horaCompra || ''} · aposta ${rec.dataAposta || '?'} ${rec.horaAposta || ''}`.replace(/\s+·/g, ' ·') : imp ? ` — importado em ${imp.data} ${imp.hora}` : '';
         if (p.loterica) t += ` · ${rotuloLoterica(p.loterica, nomesLot)}`;
         if (rec && rec.cota) t += ` · cota ${rec.cota}`;
         t += ` · ${(p.cartao.numeros || []).map(n => String(n).padStart(2, '0')).join(' ')}\n`;

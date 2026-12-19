@@ -82,3 +82,13 @@ test('consolidado lista só cartões premiados, por bolão e data da compra', ()
   assert.deepEqual(a.premios.map(x => [x.rotulo, x.qtd]), [['Quadra', 6]]);  // C(4,4)·C(4,2)
   assert.equal(a.loterica, '21.0001-1');
 });
+
+test('v148: sem recibo, vale a data da importação; sem nenhuma, nada', () => {
+  const imp = admin.dataImportacaoCartao({ dataCadastro: new Date(2026, 10, 7, 14, 5).toISOString() });
+  assert.deepEqual(plano(imp), { data: '07/11/2026', hora: '14:05' });
+  assert.equal(admin.dataImportacaoCartao({}), null);
+  assert.equal(admin.linhaReciboHtml(null, {}), '');
+  assert.match(admin.linhaReciboHtml(null, { dataCadastro: new Date(2026, 10, 7, 14, 5).toISOString() }), /Importado em <strong>07\/11\/2026<\/strong> às <strong>14:05/);
+  assert.equal(admin._chaveDataCartao({ dataCadastro: new Date(2026, 10, 7, 14, 5).toISOString() }), '20261107 140500');
+  assert.equal(admin._chaveDataCartao({ recibo: { dataCompra: '01/11/2026', horaCompra: '09:00:00' }, dataCadastro: new Date(2026, 10, 7).toISOString() }), '20261101 090000');
+});
