@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-SISTEMA DE GESTÃO DE BOLÕES PRO v8.9
+SISTEMA DE GESTÃO DE BOLÕES PRO v9.0
+Novidade v9.0 (criar bolão já com o administrador + busca sem acento):
+- "Criar Novo Bolão" pergunta a participação do administrador (isento,
+  pagando ou não participa) e, se paga, já cadastra a pessoa, as cotas e o
+  que ela já pagou. Tudo numa gravação só.
+- Todas as buscas por nome ignoram acento e maiúscula ("jessica" acha
+  "Jéssica").
+
 Novidade v8.9 (administrador na contagem do Financeiro):
 - Financeiro > Participantes conta e lista o administrador que não paga,
   como Início, Relatório, Cards e site já faziam ("56 (55 pagam)").
@@ -3245,7 +3252,75 @@ def _fila_listar():
             return docs
 
 
-VERSAO_DESKTOP = "v8.9"
+VERSAO_DESKTOP = "v9.0"
+
+
+def _sem_acento(s):
+    """Texto pra comparar em buscas: sem acento, minúsculo e sem espaço
+    nas pontas. "JÉSSICA " -> "jessica"."""
+    import unicodedata
+    s = unicodedata.normalize("NFD", str(s or ""))
+    return "".join(c for c in s if unicodedata.category(c) != "Mn").lower().strip()
+
+
+def _sugestao_adm(db):
+    """Nome, telefone e se paga do administrador no último bolão que tinha
+    um configurado, pra já vir preenchido na criação do próximo."""
+    b = db.fetchone("SELECT adm_nome, adm_paga FROM boloes"
+                    " WHERE TRIM(COALESCE(adm_nome,''))<>'' ORDER BY id DESC LIMIT 1")
+    if not b:
+        return {"nome": "", "telefone": "", "paga": 0}
+    nome = b["adm_nome"].strip()
+    p = db.fetchone("SELECT ps.telefone FROM participantes pt JOIN pessoas ps ON ps.id=pt.pessoa_id"
+                    " WHERE pt.is_adm=1 AND COALESCE(ps.telefone,'')<>'' ORDER BY pt.id DESC LIMIT 1")
+    tel = p["telefone"] if p else ""
+    if not tel:
+        # só sugere pelo nome se não houver dúvida de quem é
+        iguais = [r for r in db.fetchall("SELECT nome, telefone FROM pessoas")
+                  if r["telefone"] and _sem_acento(r["nome"]) == _sem_acento(nome)]
+        tel = iguais[0]["telefone"] if len(iguais) == 1 else ""
+    return {"nome": nome, "telefone": tel, "paga": int(b["adm_paga"] or 0)}
+
+
+def _criar_bolao(conn, bolao, adm=None, hoje=None):
+    """Cria o bolão, deixa ele como o ativo e registra a participação do
+    administrador, numa transação só (se algo falhar, nada fica gravado).
+
+    adm: None = não participa;
+         {"nome", "paga": 0} = isento. Fica só na configuração do bolão,
+           como sempre foi (as telas já mostram e contam 1 cota pra ele);
+         {"nome", "paga": 1, "telefone", "cotas", "valor_pago"} = também
+           entra como participante e, se valor_pago > 0, com o pagamento."""
+    hoje = hoje or date.today()
+    with conn:
+        c = conn.cursor()
+        c.execute("UPDATE boloes SET status='INATIVO'")
+        c.execute("INSERT INTO boloes (nome,loteria,data_inicio,num_participantes,valor_total,"
+                  "valor_parcela,descricao,status,adm_nome,adm_paga) VALUES (?,?,?,?,?,?,?,'ATIVO',?,?)",
+                  (bolao["nome"], bolao["loteria"], bolao["data_inicio"], bolao["num_participantes"],
+                   bolao["valor_total"], bolao["valor_parcela"], bolao["descricao"],
+                   adm["nome"] if adm else "", 1 if adm and adm["paga"] else 0))
+        bid = c.lastrowid
+        if adm and adm["paga"]:
+            ps = c.execute("SELECT id,nome,chave_pix FROM pessoas WHERE telefone=?",
+                           (adm["telefone"],)).fetchone()
+            if ps:
+                pessoa_id, nome, pix = ps[0], ps[1], ps[2] or ""
+            else:
+                nome, pix = adm["nome"], ""
+                c.execute("INSERT INTO pessoas (nome,telefone,chave_pix) VALUES (?,?,'')",
+                          (nome, adm["telefone"]))
+                pessoa_id = c.lastrowid
+            c.execute("INSERT INTO participantes (bolao_id,pessoa_id,nome,telefone,chave_pix,"
+                      "valor_esperado,observacoes,is_adm) VALUES (?,?,?,?,?,?,'',1)",
+                      (bid, pessoa_id, nome, adm["telefone"], pix,
+                       round(adm["cotas"] * bolao["valor_total"], 2)))
+            if adm.get("valor_pago", 0) > 0:
+                c.execute("INSERT INTO pagamentos (participante_id,bolao_id,mes_referencia,valor,"
+                          "data_pagamento,depositado,observacoes) VALUES (?,?,?,?,?,0,?)",
+                          (c.lastrowid, bid, hoje.strftime("%m/%Y"), adm["valor_pago"],
+                           hoje.strftime("%d/%m/%Y"), "Pagamento do administrador na criação do bolão"))
+    return bid
 
 
 def _linha_adm_isento(bolao, adm_ja_listado):
@@ -5609,7 +5684,7 @@ class BolaoApp:
         usado na lista de participantes (_financeiro_filtrar). Por isso
         nada aqui pode ser messagebox — apareceria a cada tecla digitada."""
         bid_atual = self.bid.get()
-        termo = self._imp_entry_var.get().strip().lower()
+        termo = _sem_acento(self._imp_entry_var.get())
         self._imp_busca_tree.delete(*self._imp_busca_tree.get_children())
 
         if len(termo) < 2:
@@ -5624,11 +5699,13 @@ class BolaoApp:
             FROM participantes p
             JOIN boloes b ON p.bolao_id = b.id
             LEFT JOIN pessoas ps ON ps.id = p.pessoa_id
-            WHERE LOWER(p.nome) LIKE ?
-              AND p.ativo = 1
+            WHERE p.ativo = 1
               AND p.bolao_id != ?
             ORDER BY p.nome, b.nome
-        """, (f"%{termo}%", bid_atual or 0))
+        """, (bid_atual or 0,))
+        # v9.0: filtra em Python — o LOWER/LIKE do SQLite diferencia acento
+        rows = [r for r in rows if termo in _sem_acento(r["nome"])
+                or termo in _sem_acento(r["pessoa_nome"])]
 
         if not rows:
             self._imp_status_lbl.configure(
@@ -6007,7 +6084,7 @@ class BolaoApp:
         (dado novo). Preserva qual participante estava com a linha
         expandida (por id), igual _filtrar_cad_lista fazia com a seleção
         da treeview antiga."""
-        termo = self._fin_busca_var.get().strip().lower() if hasattr(self, "_fin_busca_var") else ""
+        termo = _sem_acento(self._fin_busca_var.get()) if hasattr(self, "_fin_busca_var") else ""
         pid_aberto = getattr(self, "_pag_pid_atual", None)
         for w in self._fin_lista_frame.winfo_children():
             w.destroy()
@@ -6016,7 +6093,7 @@ class BolaoApp:
         self._pag_pid_atual = None
         algum = False
         for d in getattr(self, "_fin_dados_full", []):
-            if termo and termo not in d["nome"].lower():
+            if termo and termo not in _sem_acento(d["nome"]):
                 continue
             if self._fin_filtro_status != "todos" and d["tag"] != self._fin_filtro_status:
                 continue
@@ -7593,8 +7670,7 @@ class BolaoApp:
         elif filtro_val == "Não Depositados": where_dep = "AND pg.depositado = 0"
 
         # ── Filtro de busca por nome ─────────────────────────────
-        busca = self._hist_busca_var.get().strip().lower()
-        where_busca = f"AND LOWER(pt.nome) LIKE '%{busca}%'" if busca else ""
+        busca = _sem_acento(self._hist_busca_var.get())
 
         # Busca sem ORDER BY — ordenamos em Python para garantir datas DD/MM/YYYY corretas
         rows = self.db.fetchall(f"""
@@ -7602,8 +7678,10 @@ class BolaoApp:
                    pg.valor, pg.depositado, pg.data_deposito, pg.observacoes
             FROM pagamentos pg
             JOIN participantes pt ON pg.participante_id = pt.id
-            WHERE pg.bolao_id = ? {where_dep} {where_busca}
+            WHERE pg.bolao_id = ? {where_dep}
         """, (bid,))
+        if busca:
+            rows = [r for r in rows if busca in _sem_acento(r["nome"])]
 
         # ── Converte data DD/MM/YYYY → tuple (YYYY,MM,DD) para ordenação correta ─
         def data_key(d):
@@ -8718,11 +8796,11 @@ class BolaoApp:
         tanto pelo carregamento normal (_dash_load) quanto a cada tecla
         digitada na busca, sem precisar reconsultar o banco."""
         termo = getattr(self, "_dash_sit_busca_var", None)
-        termo = (termo.get().strip().lower() if termo else "")
+        termo = (_sem_acento(termo.get()) if termo else "")
         dados = getattr(self, "_dash_sit_dados_full", [])
         self._dash_tree_sit.delete(*self._dash_tree_sit.get_children())
         for nome, n_cotas, pago, saldo, status, tag, pid_row in dados:
-            if termo and termo not in nome.lower():
+            if termo and termo not in _sem_acento(nome):
                 continue
             kwargs = {"iid": f"p{pid_row}"} if pid_row is not None else {}
             self._dash_tree_sit.insert("","end", tags=(tag,), values=(
@@ -10837,9 +10915,9 @@ class BolaoApp:
             for w in lista_frame.winfo_children():
                 w.destroy()
             linhas_visiveis.clear()
-            termo = busca_var.get().strip().lower()
+            termo = _sem_acento(busca_var.get())
             for d in dados_pessoas:
-                if termo and termo not in d["nome"].lower():
+                if termo and termo not in _sem_acento(d["nome"]):
                     continue
                 linhas_visiveis.append(d["pid"])
                 row = tk.Frame(lista_frame, bg="#1a2a3a")
@@ -11341,7 +11419,7 @@ class BolaoApp:
 
     def _pessoas_load(self):
         self._pessoas_tree.delete(*self._pessoas_tree.get_children())
-        busca = self._pessoas_busca.get().strip().lower()
+        busca = _sem_acento(self._pessoas_busca.get())
 
         rows = self.db.fetchall("""
             SELECT p.id, p.nome, p.telefone, p.chave_pix,
@@ -11353,7 +11431,7 @@ class BolaoApp:
 
         # Filtra em Python (evita SQL injection e simplifica)
         if busca:
-            rows = [r for r in rows if busca in r["nome"].lower() or
+            rows = [r for r in rows if busca in _sem_acento(r["nome"]) or
                     busca in (r["telefone"] or "").lower()]
 
         total      = len(rows)
@@ -12157,11 +12235,11 @@ class BolaoApp:
         self._log_load()
 
     def _log_load(self):
-        termo = self._log_busca_var.get().strip().lower() if hasattr(self,"_log_busca_var") else ""
+        termo = _sem_acento(self._log_busca_var.get()) if hasattr(self,"_log_busca_var") else ""
         self.log_tree.delete(*self.log_tree.get_children())
         rows = self.db.fetchall("SELECT * FROM log_auditoria ORDER BY id DESC LIMIT 500")
         for r in rows:
-            if termo and termo not in (r["acao"] or "").lower() and termo not in (r["detalhes"] or "").lower():
+            if termo and termo not in _sem_acento(r["acao"]) and termo not in _sem_acento(r["detalhes"]):
                 continue
             self.log_tree.insert("", "end", values=(
                 r["data_hora"] or "-", r["acao"] or "-", r["detalhes"] or "-"))
@@ -12374,13 +12452,15 @@ class BolaoApp:
     def _form_bolao(self, bd):
         win=tk.Toplevel(self.root)
         win.title("Criar Novo Bolão" if not bd else "Editar Bolão")
-        win.geometry("540x560")
+        # v9.0: na criação, a coluna da direita é a participação do ADM
+        win.geometry("540x560" if bd else "960x580")
         win.configure(bg=CORES["bg_section"])
         win.grab_set()
 
         tk.Label(win,text="CRIAR NOVO BOLÃO" if not bd else "EDITAR BOLÃO",
                  bg=CORES["bg_section"],fg=CORES["fg_title"],font=("Arial",13,"bold")).pack(pady=12)
-        form=tk.Frame(win,bg=CORES["bg_section"],padx=30); form.pack(fill="both",expand=True)
+        corpo=tk.Frame(win,bg=CORES["bg_section"]); corpo.pack(fill="both",expand=True)
+        form=tk.Frame(corpo,bg=CORES["bg_section"],padx=30); form.pack(side="left",fill="both",expand=True)
         form.columnconfigure(0,weight=1)
 
         def rf(r,label,default=""):
@@ -12408,6 +12488,8 @@ class BolaoApp:
         if bd and bd.get("descricao"): desc_t.insert("1.0",bd["descricao"])
         desc_t.grid(row=13,column=0,sticky="ew")
 
+        ler_adm = None if bd else self._form_bolao_adm(corpo, npart_e, vtot_e, vpar_e)
+
         def salvar():
             nome=nome_e.get().strip()
             if not nome: messagebox.showwarning("Atenção","Informe o nome!"); return
@@ -12427,15 +12509,24 @@ class BolaoApp:
                     (nome,lot,di,npart,vtot,vpar,desc,bd["id"]))
                 messagebox.showinfo("Sucesso","Bolão atualizado!")
             else:
-                c=self.db.execute(
-                    "INSERT INTO boloes (nome,loteria,data_inicio,num_participantes,"
-                    "valor_total,valor_parcela,descricao,status) VALUES (?,?,?,?,?,?,?,'ATIVO')",
-                    (nome,lot,di,npart,vtot,vpar,desc))
-                new_id=c.lastrowid
-                self.db.execute("UPDATE boloes SET status='INATIVO' WHERE id!=?",(new_id,))
-                self.db.execute("UPDATE boloes SET status='ATIVO' WHERE id=?",(new_id,))
+                ok, adm = ler_adm(npart, vtot)
+                if not ok: return
+                try:
+                    new_id=_criar_bolao(self.db.conn, {
+                        "nome":nome,"loteria":lot,"data_inicio":di,"num_participantes":npart,
+                        "valor_total":vtot,"valor_parcela":vpar,"descricao":desc}, adm)
+                except Exception as ex:
+                    messagebox.showerror("Erro",f"O bolão não foi criado (nada foi gravado):\n{ex}"); return
                 self.bid.set(new_id)
-                messagebox.showinfo("Sucesso","Novo bolão criado e ativado!")
+                if not adm:
+                    resumo="Você não participa deste bolão."
+                elif not adm["paga"]:
+                    resumo=f"👑 {adm['nome']} participa como administrador isento."
+                else:
+                    resumo=f"👑 {adm['nome']} já está incluído: {adm['cotas']} cota(s), {fmt_brl(adm['cotas']*vtot)}.\n"
+                    resumo+=(f"Pagamento registrado: {fmt_brl(adm['valor_pago'])}." if adm["valor_pago"]>0
+                             else "Nenhum pagamento registrado ainda.")
+                messagebox.showinfo("Sucesso","Novo bolão criado e ativado!\n\n"+resumo)
             win.destroy()
             self._load_boloes_combo()
             self._refresh_all()
@@ -12444,6 +12535,96 @@ class BolaoApp:
         bf.grid(row=20,column=0,sticky="e",pady=16)
         btn(bf,"💾 SALVAR BOLÃO",CORES["btn_verde"],salvar,width=18).pack(side="left",padx=6)
         btn(bf,"❌ CANCELAR",CORES["btn_cinza"],win.destroy,width=14).pack(side="left")
+
+    def _form_bolao_adm(self, pai, npart_e, vtot_e, vpar_e):
+        """v9.0: "Minha participação" na criação do bolão — antes era
+        preciso criar, abrir Gerenciar Bolões > Config. ADM e, se pagasse,
+        ainda se cadastrar como participante. Devolve ler(npart, vtot) ->
+        (ok, adm) no formato de _criar_bolao; ok=False já avisou o erro."""
+        bg=CORES["bg_section"]
+        sug=_sugestao_adm(self.db)
+        sec=section(pai,"👑 MINHA PARTICIPAÇÃO (ADMINISTRADOR)",pady=10)
+        sec.pack(side="left",fill="both",expand=True,padx=(0,24),pady=(4,20))
+
+        modo=tk.StringVar(value=("paga" if sug["paga"] else "isento") if sug["nome"] else "nao")
+        for val,txt in (("isento","Participo sem pagar (isento)"),
+                        ("paga","Participo pagando as parcelas"),
+                        ("nao","Não participo deste bolão")):
+            tk.Radiobutton(sec,text=txt,variable=modo,value=val,bg=bg,activebackground=bg,
+                           font=("Arial",10)).pack(anchor="w",pady=1)
+
+        def campo(frame,txt,valor="",width=34):
+            tk.Label(frame,text=txt,bg=bg,fg=CORES["fg_label"],font=("Arial",9,"bold")).pack(anchor="w",pady=(8,0))
+            w=entry(frame,width=width); w.insert(0,valor); w.pack(anchor="w"); return w
+
+        f_nome=tk.Frame(sec,bg=bg)
+        nome_e=campo(f_nome,"Meu nome no bolão:",sug["nome"])
+        f_paga=tk.Frame(sec,bg=bg)
+        tel_e=campo(f_paga,"Meu telefone (DDD + número):",sug["telefone"])
+        cotas_e=campo(f_paga,"Minhas cotas:","1",width=6)
+        tk.Label(f_paga,text="Já paguei:",bg=bg,fg=CORES["fg_label"],
+                 font=("Arial",9,"bold")).pack(anchor="w",pady=(10,0))
+        pago=tk.StringVar(value="nada")
+        for val,txt in (("nada","Ainda não"),("parcela","1 parcela"),("tudo","Tudo (integral)")):
+            tk.Radiobutton(f_paga,text=txt,variable=pago,value=val,bg=bg,activebackground=bg,
+                           font=("Arial",9)).pack(anchor="w")
+        resumo=tk.Label(sec,text="",bg=bg,fg="#1D9E75",font=("Arial",9,"bold"),
+                        wraplength=360,justify="left")
+
+        def valores():
+            """(cotas, valor esperado, valor já pago) ou None se cotas inválidas."""
+            try: n=int(cotas_e.get().strip())
+            except ValueError: return None
+            if n<1: return None
+            esp=round(n*to_float(vtot_e.get()),2)
+            vp={"nada":0,"parcela":round(n*to_float(vpar_e.get()),2),"tudo":esp}[pago.get()]
+            return n,esp,vp
+
+        def atualizar(*_):
+            for w in (f_nome,f_paga,resumo): w.pack_forget()
+            m=modo.get()
+            if m!="nao": f_nome.pack(anchor="w")
+            if m=="paga": f_paga.pack(anchor="w")
+            resumo.pack(anchor="w",pady=(12,0))
+            if m=="nao": t=""
+            elif m=="isento": t="Conta como 1 cota do bolão, sem cobrança."
+            else:
+                v=valores()
+                t=(f"Total: {fmt_brl(v[1])}  ·  Já pago: {fmt_brl(v[2])}" if v else "Informe quantas cotas.")
+            resumo.configure(text=t)
+        modo.trace_add("write",atualizar); pago.trace_add("write",atualizar)
+        for w in (cotas_e,vtot_e,vpar_e): w.bind("<KeyRelease>",atualizar)
+        atualizar()
+
+        def ler(npart,vtot):
+            def erro(msg):
+                messagebox.showwarning("Minha participação",msg); return False,None
+            m=modo.get()
+            if m=="nao": return True,None
+            nome=nome_e.get().strip()
+            if not nome: return erro("Informe o seu nome no bolão.")
+            if m=="isento": return True,{"nome":nome,"paga":0}
+            tel=re.sub(r"\D","",tel_e.get())
+            if len(tel) not in (10,11):
+                return erro("Informe o seu telefone com DDD (10 ou 11 dígitos).")
+            v=valores()
+            if not v: return erro("Informe quantas cotas você tem (mínimo 1).")
+            if vtot<=0: return erro("Informe o Valor Total por Participante para calcular a sua parte.")
+            if npart>0 and v[0]>npart:
+                return erro(f"O bolão tem {npart} cota(s) e você informou {v[0]}.")
+            if pago.get()!="nada" and v[2]<=0:
+                return erro("Informe o Valor de Cada Parcela para registrar o pagamento.")
+            if v[2]>v[1]:
+                return erro("A parcela está maior que o valor total. Confira os valores do bolão.")
+            dono=self.db.fetchone("SELECT nome FROM pessoas WHERE telefone=?",(tel,))
+            if dono and _sem_acento(nome) not in _sem_acento(dono["nome"]) \
+                    and _sem_acento(dono["nome"]) not in _sem_acento(nome):
+                if not messagebox.askyesno("Telefone já cadastrado",
+                        f"Esse telefone está cadastrado como '{dono['nome']}'.\n\n"
+                        f"Usar esse cadastro para você?"):
+                    return False,None
+            return True,{"nome":nome,"paga":1,"telefone":tel,"cotas":v[0],"valor_pago":v[2]}
+        return ler
 
     # ════════════════════════════════════════════════════════════
     #  HELPERS GLOBAIS
