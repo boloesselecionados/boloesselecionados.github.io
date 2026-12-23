@@ -58,3 +58,18 @@ def test_ignorar():
     m._caixa_ignorar_premio(c, 3)
     assert [r[0] for r in m._premios_pendentes_caixa(c)] == [2]
     assert m._caixa_saldos(c)["Mega-Sena"] == 50
+
+
+def test_desfazer_volta_a_perguntar():
+    c = _db()
+    m._caixa_lancar_premio(c, 3, usado=20, lot_usado="Lotofácil")
+    assert m._caixa_desfazer_premio(c, 3) == 2
+    assert m._caixa_saldos(c) == {"Lotofácil": 70, "Mega-Sena": 50}
+    assert [r[0] for r in m._premios_pendentes_caixa(c)] == [2, 3]
+
+
+def test_aviso_mesmo_concurso():
+    c = _db()
+    c.execute("INSERT INTO premiacoes (id,loteria,concurso,valor_premio,data_registro) VALUES (4,'Lotofácil','3830',40,'x')")
+    assert [r[0] for r in m._premios_mesmo_concurso(c, 2)] == [4]
+    assert m._premios_mesmo_concurso(c, 3) == []

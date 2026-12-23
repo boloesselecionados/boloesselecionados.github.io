@@ -3259,7 +3259,7 @@ def _fila_listar():
             return docs
 
 
-VERSAO_DESKTOP = "v9.2"
+VERSAO_DESKTOP = "v9.3"
 
 # v9.1: bolão da premiação escolhido no próprio formulário (padrão: nenhum).
 PREM_SEM_BOLAO = "— Nenhum (só a loteria) —"
@@ -3307,6 +3307,30 @@ def _caixa_lancar_premio(conn, prem_id, usado=0.0, lot_usado=None, hoje=None):
         conn.execute(sql, (lot, "ENTRADA", round(valor, 2), f"Prêmio {ref}", hoje, prem_id))
         conn.execute("UPDATE premiacoes SET caixa_status='lancado' WHERE id=?", (prem_id,))
     return True
+
+
+CAIXA_STATUS_TXT = {"lancado": "✅ Na Caixa", "pendente": "⏳ Falta decidir",
+                    "ignorado": "✖ Fora da Caixa", "antigo": "— antes da v9.2"}
+
+
+def _caixa_desfazer_premio(conn, prem_id):
+    """v9.3: desfaz o lançamento do prêmio na Caixa (apaga a entrada e a
+    saída que ele criou) e volta a perguntar. Devolve quantos movimentos
+    saíram da Caixa."""
+    with conn:
+        n = conn.execute("DELETE FROM reserva_caixa WHERE premiacao_id=?", (prem_id,)).rowcount
+        conn.execute("UPDATE premiacoes SET caixa_status='pendente' WHERE id=?", (prem_id,))
+    return n
+
+
+def _premios_mesmo_concurso(conn, prem_id):
+    """v9.3: outras premiações da mesma loteria e concurso (possível repetição)."""
+    r = conn.execute("SELECT loteria, concurso FROM premiacoes WHERE id=?", (prem_id,)).fetchone()
+    if not r or not (r[1] or "").strip():
+        return []
+    return conn.execute("SELECT id, valor_premio, data_registro FROM premiacoes "
+                        "WHERE loteria=? AND concurso=? AND id<>? ORDER BY id",
+                        (r[0], r[1].strip(), prem_id)).fetchall()
 
 
 def _caixa_ignorar_premio(conn, prem_id):
@@ -9574,7 +9598,7 @@ class BolaoApp:
         sh2=section(p,"HISTÓRICO DETALHADO DE PREMIAÇÕES — mais recentes primeiro")
         sh2.pack(fill="both",expand=True,padx=20,pady=(4,4))
         cols={"ID":45,"Bolão":160,"Loteria":110,"Concurso":90,"Data Sorteio":100,
-              "Valor Prêmio":120,"Descrição":220,"Data Registro":140}
+              "Valor Prêmio":120,"Descrição":220,"Data Registro":140,"Caixa":130}
         fr,self.prem_tree=make_tree(sh2,cols,height=10)
         fr.pack(fill="both",expand=True)
         self.prem_tree.tag_configure("prem_mega",background="#fde8d8")
@@ -9592,6 +9616,9 @@ class BolaoApp:
         bf2=tk.Frame(p,bg=CORES["bg_frame"]); bf2.pack(fill="x",padx=20,pady=(0,14))
         btn(bf2,"✏ Editar Selecionada",CORES["btn_laranja"],self._editar_prem,width=22).pack(side="left",padx=4)
         btn(bf2,"🗑 Excluir Selecionada",CORES["btn_vermelho"],self._del_prem,width=22).pack(side="left",padx=4)
+        # v9.3: corrigir a Caixa de um prêmio com 1 clique
+        btn(bf2,"💰 Lançar na Caixa",CORES["btn_verde"],self._prem_lancar_caixa,width=18).pack(side="left",padx=4)
+        btn(bf2,"↩ Desfazer da Caixa",CORES["btn_azul"],self._prem_desfazer_caixa,width=18).pack(side="left",padx=4)
 
     def _reg_prem(self):
         bid=_prem_bolao_id(self.prem_bolao_cb.get())
@@ -9681,7 +9708,53 @@ class BolaoApp:
                 r["data_sorteio"]or "-",
                 fmt_brl(r["valor_premio"]),
                 r["descricao"]   or "-",
-                r["data_registro"]or "-"))
+                r["data_registro"]or "-",
+                CAIXA_STATUS_TXT.get(r["caixa_status"] or "antigo", "-")))
+
+    def _prem_selecionada(self):
+        sel = self.prem_tree.selection()
+        if not sel:
+            messagebox.showwarning("Atenção", "Selecione uma premiação na lista detalhada!"); return None
+        pid = int(self.prem_tree.item(sel[0], "values")[0])
+        return self.db.fetchone("SELECT * FROM premiacoes WHERE id=?", (pid,))
+
+    def _prem_lancar_caixa(self):
+        """v9.3: abre a pergunta da Caixa pra esta premiação agora."""
+        if getattr(self, "_caixa_dialogo_aberto", False): return
+        r = self._prem_selecionada()
+        if not r: return
+        st = r["caixa_status"] or "antigo"
+        if st == "lancado":
+            messagebox.showinfo("Caixa", "Este prêmio já está na Caixa.\n"
+                                "Para corrigir, use \"↩ Desfazer da Caixa\"."); return
+        if st == "antigo" and not messagebox.askyesno("Caixa",
+                "Este prêmio é de antes da v9.2. Talvez ele já tenha sido lançado à mão "
+                "na Caixa por Loteria.\n\nConfira o histórico da Caixa. Lançar mesmo assim?"):
+            return
+        self.db.execute("UPDATE premiacoes SET caixa_status='pendente' WHERE id=?", (r["id"],))
+        getattr(self, "_caixa_adiados", set()).discard(r["id"])
+        self._load_prem()
+        self._caixa_dialogo_premio(self.db.fetchone(
+            "SELECT id, loteria, concurso, data_sorteio, valor_premio, descricao FROM premiacoes WHERE id=?",
+            (r["id"],)))
+
+    def _prem_desfazer_caixa(self):
+        """v9.3: tira da Caixa o que este prêmio lançou e pergunta de novo."""
+        r = self._prem_selecionada()
+        if not r: return
+        if (r["caixa_status"] or "antigo") not in ("lancado", "ignorado"):
+            messagebox.showinfo("Caixa", "Este prêmio não foi lançado na Caixa por aqui."); return
+        n = self.db.fetchone("SELECT COUNT(*) AS n FROM reserva_caixa WHERE premiacao_id=?", (r["id"],))["n"]
+        if not messagebox.askyesno("Desfazer da Caixa",
+                f"Tirar da Caixa os {n} movimento(s) deste prêmio e perguntar de novo?"):
+            return
+        _caixa_desfazer_premio(self.db.conn, r["id"])
+        self._log("Desfazer prêmio da Caixa", f"Premiação {r['id']} — {n} movimento(s)")
+        getattr(self, "_caixa_adiados", set()).discard(r["id"])
+        self._load_prem()
+        try: self._load_res()
+        except Exception: pass
+        self._caixa_perguntar_pendentes()
 
     def _del_prem(self):
         sel=self.prem_tree.selection()
@@ -9952,6 +10025,14 @@ class BolaoApp:
                  font=("Arial",22,"bold")).pack(anchor="w", padx=24)
         tk.Label(win, text=f"Caixa da {lot} hoje: {fmt_brl(saldos.get(lot, 0))}", bg=bg, fg="#555",
                  font=("Arial",9)).pack(anchor="w", padx=24, pady=(0,12))
+        # v9.3: mesmo concurso já registrado = provável prêmio repetido
+        rep = _premios_mesmo_concurso(conn, r["id"])
+        if rep:
+            tk.Label(win, text="⚠ Já existe premiação deste concurso: "
+                     + "; ".join(f"#{x[0]} {fmt_brl(x[1])} ({x[2] or '-'})" for x in rep)
+                     + ".\nSe for o mesmo prêmio, escolha \"Não lançar este prêmio\" e exclua o repetido.",
+                     bg="#fff4e0", fg="#8a4b00", font=("Arial",9,"bold"), justify="left",
+                     padx=8, pady=6).pack(fill="x", padx=24, pady=(0,10))
 
         tk.Label(win, text="Para jogar esse concurso, você usou dinheiro da Caixa\n"
                            "(sobra de prêmio anterior) que ainda não foi lançado como saída?",
