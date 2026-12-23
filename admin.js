@@ -6650,6 +6650,17 @@ function renderizarBannerAlertasSaldoBaixo(pendentes) {
 // Mesmo mecanismo (clipboard + fallback prompt) que copiarHistoricoWhatsApp
 // já usa — mantém consistência com o resto do admin. Inclui a chave PIX
 // já salva em Config pra pessoa já poder depositar na hora.
+// v150: texto mais informal (modelo do usuário). Primeiro nome da pessoa e o
+// saldo dela no formato "R$ -3,00"; a linha do PIX só entra se houver chave.
+function mensagemAlertaSaldoBaixo(nome, saldo, chavePix) {
+    const primeiro = String(nome || '').trim().split(/\s+/)[0] || '';
+    let m = `👋 Oi${primeiro ? ', ' + primeiro : ''}! Tudo bem?\n\n`;
+    m += `Passando só para avisar que o seu saldo no bolão ficou em ${_brl(saldo)}. Quando der, é só fazer um novo depósito, sem pressa. 🙂`;
+    if (chavePix) m += `\n\n💰 PIX: ${chavePix}`;
+    m += `\n\nQualquer coisa, me chama por aqui. Obrigado pela parceria! 🍀`;
+    return m;
+}
+
 async function copiarMensagemAlertaSaldoBaixo(alerta) {
     let chavePix = '';
     try {
@@ -6659,10 +6670,7 @@ async function copiarMensagemAlertaSaldoBaixo(alerta) {
         console.warn('Erro ao buscar chave PIX pro alerta:', e);
     }
 
-    let mensagem = `👋 Oi ${alerta.nome}! Sua reserva no sistema está em R$ ${(alerta.saldo || 0).toFixed(2)}.\n`;
-    mensagem += `Pra continuar participando dos próximos bolões, você pode fazer um novo depósito quando puder`;
-    mensagem += chavePix ? ` 🙂\n\n💰 Chave PIX: ${chavePix}` : ` 🙂`;
-    mensagem += `\n\nQualquer dúvida é só chamar! 🍀`;
+    const mensagem = mensagemAlertaSaldoBaixo(alerta.nome, alerta.saldo, chavePix);
 
     try {
         await navigator.clipboard.writeText(mensagem);
