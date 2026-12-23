@@ -3252,7 +3252,21 @@ def _fila_listar():
             return docs
 
 
-VERSAO_DESKTOP = "v9.0"
+VERSAO_DESKTOP = "v9.1"
+
+# v9.1: bolão da premiação escolhido no próprio formulário (padrão: nenhum).
+PREM_SEM_BOLAO = "— Nenhum (só a loteria) —"
+
+
+def _prem_itens_bolao(boloes):
+    """Itens do combo de bolão da premiação: "Nenhum" + "Nome (ID: n)"."""
+    return [PREM_SEM_BOLAO] + [f"{b['nome']} (ID: {b['id']})" for b in boloes]
+
+
+def _prem_bolao_id(item):
+    """Item do combo -> id do bolão (None = sem bolão)."""
+    m = re.search(r"\(ID: (\d+)\)$", item or "")
+    return int(m.group(1)) if m else None
 
 
 def _sem_acento(s):
@@ -9441,13 +9455,18 @@ class BolaoApp:
 
         sec=section(p,"REGISTRAR NOVA PREMIAÇÃO"); sec.pack(fill="x",padx=20,pady=10)
 
-        # Mostra pra qual bolão a premiação vai ser registrada — o
-        # formulário usa sempre o bolão ativo (topo da janela), mas isso
-        # não aparecia em lugar nenhum aqui, então dava pra registrar no
-        # bolão errado sem perceber.
-        self._prem_bolao_lbl = tk.Label(sec, text="", bg=CORES["bg_section"],
-            fg=CORES["btn_dourado"], font=("Arial",9,"bold"))
-        self._prem_bolao_lbl.pack(anchor="w", pady=(0,6))
+        # v9.1: o bolão da premiação é escolhido AQUI, e começa em
+        # "Nenhum". Antes ia sempre o bolão aberto no topo da janela, e
+        # prêmios de Lotofácil/Mega ficaram gravados como "Mega da Virada"
+        # (achado real de 23/12/2026, ids 17 a 24). O bolão é só etiqueta:
+        # nenhum total usa ele.
+        r0=tk.Frame(sec,bg=CORES["bg_section"]); r0.pack(fill="x",pady=(0,4))
+        tk.Label(r0,text="Bolão:",bg=CORES["bg_section"],font=("Arial",9,"bold"),
+                 fg=CORES["fg_label"]).pack(side="left",padx=4)
+        self.prem_bolao_cb=ttk.Combobox(r0,values=[PREM_SEM_BOLAO],width=40,state="readonly",font=("Arial",9))
+        self.prem_bolao_cb.set(PREM_SEM_BOLAO); self.prem_bolao_cb.pack(side="left",padx=4)
+        tk.Label(r0,text="(opcional — deixe \"Nenhum\" se o prêmio não é de um bolão específico)",
+                 bg=CORES["bg_section"],fg="#777",font=("Arial",8,"italic")).pack(side="left",padx=4)
 
         r1=tk.Frame(sec,bg=CORES["bg_section"]); r1.pack(fill="x",pady=4)
         # Loteria
@@ -9519,8 +9538,7 @@ class BolaoApp:
         btn(bf2,"🗑 Excluir Selecionada",CORES["btn_vermelho"],self._del_prem,width=22).pack(side="left",padx=4)
 
     def _reg_prem(self):
-        bid=self.bid.get()
-        if not bid: messagebox.showwarning("Atenção","Selecione um bolão!"); return
+        bid=_prem_bolao_id(self.prem_bolao_cb.get())
         v=to_float(self.prem_val.get())
         if v<=0: messagebox.showwarning("Atenção","Informe o valor do prêmio!"); return
         lot=self.prem_lot.get()
@@ -9532,6 +9550,7 @@ class BolaoApp:
         messagebox.showinfo("Sucesso",f"Premiação de {fmt_brl(v)} ({lot}) registrada!")
         for w in [self.prem_conc,self.prem_val,self.prem_desc]:
             w.delete(0,"end")
+        self.prem_bolao_cb.set(PREM_SEM_BOLAO)
         self.prem_dt.delete(0,"end"); self.prem_dt.insert(0,date.today().strftime("%d/%m/%Y"))
         self._load_prem()
 
@@ -9539,14 +9558,12 @@ class BolaoApp:
         self.prem_tree.delete(*self.prem_tree.get_children())
         self.prem_tree_sum.delete(*self.prem_tree_sum.get_children())
 
-        # Nome do bolão ativo, pra deixar claro pra qual bolão o
-        # formulário acima vai registrar (ver comentário em _build_prem
-        # — o forms não tinha isso visível em lugar nenhum antes).
-        bid = self.bid.get()
-        b_ativo = self.db.fetchone("SELECT nome FROM boloes WHERE id=?", (bid,)) if bid else None
-        self._prem_bolao_lbl.configure(
-            text=(f"📌 Registrando para o bolão ativo: {b_ativo['nome']}" if b_ativo
-                  else "⚠ Nenhum bolão ativo selecionado — escolha um no topo da janela"))
+        # v9.1: lista de bolões do campo "Bolão" (abertos primeiro).
+        atual = self.prem_bolao_cb.get()
+        itens = _prem_itens_bolao(self.db.fetchall(
+            "SELECT id, nome FROM boloes ORDER BY encerrado, nome"))
+        self.prem_bolao_cb.configure(values=itens)
+        self.prem_bolao_cb.set(atual if atual in itens else PREM_SEM_BOLAO)
 
         # Carrega TODAS as premiações (todos os bolões) — aba é geral.
         # Ordenação corrigida: data_sorteio é texto "DD/MM/AAAA" — ordenar
@@ -9642,7 +9659,7 @@ class BolaoApp:
         # Todos os bolões (inclusive encerrados) — uma premiação antiga
         # pode muito bem pertencer a um bolão que já foi encerrado desde.
         boloes = self.db.fetchall("SELECT id, nome FROM boloes ORDER BY nome")
-        itens_bolao = [f"{b['nome']} (ID: {b['id']})" for b in boloes]
+        itens_bolao = _prem_itens_bolao(boloes)
 
         win = tk.Toplevel(self.root)
         win.title(f"Editar Premiação #{prem_id}")
@@ -9658,8 +9675,9 @@ class BolaoApp:
         tk.Label(form, text="Bolão:", bg=CORES["bg_section"], fg=CORES["fg_label"],
                  font=("Arial",9,"bold")).grid(row=0, column=0, sticky="w", pady=6)
         bolao_cb = ttk.Combobox(form, values=itens_bolao, width=34, state="readonly", font=("Arial",9))
-        for b, item in zip(boloes, itens_bolao):
-            if b["id"] == r["bolao_id"]:
+        bolao_cb.set(PREM_SEM_BOLAO)
+        for item in itens_bolao:
+            if r["bolao_id"] is not None and _prem_bolao_id(item) == r["bolao_id"]:
                 bolao_cb.set(item); break
         bolao_cb.grid(row=0, column=1, sticky="w", pady=6)
 
@@ -9697,11 +9715,7 @@ class BolaoApp:
             v = to_float(val_e.get())
             if v <= 0:
                 messagebox.showwarning("Atenção","Informe um valor válido!"); return
-            sel_bolao = bolao_cb.get()
-            m = re.search(r"\(ID: (\d+)\)", sel_bolao)
-            if not m:
-                messagebox.showwarning("Atenção","Selecione o bolão!"); return
-            bolao_id = int(m.group(1))
+            bolao_id = _prem_bolao_id(bolao_cb.get())  # None = sem bolão
             self.db.execute(
                 "UPDATE premiacoes SET bolao_id=?, loteria=?, concurso=?, data_sorteio=?, "
                 "valor_premio=?, descricao=? WHERE id=?",
