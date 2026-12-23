@@ -7534,6 +7534,8 @@ async function buscarResultadosFirestore() {
                     resultados[loteria][data.concurso] = {
                         numeros: data.numeros,
                         numeros2: data.numeros2 || null,  // só Dupla Sena
+                        trevos: data.trevos || null,      // v151: +Milionária (faixa depende do trevo)
+                        mesSorte: data.mesSorte || null,  // v151: Dia de Sorte
                         data: data.dataSorteio || data.dataConferencia || null
                     };
                 }
@@ -7557,16 +7559,6 @@ function calcularEstatisticas(cartoes, resultados) {
     // Data do sorteio de cada concurso (pedido do usuário: "coloque a
     // data ao lado do concurso" no ranking "Top Concursos" do dashboard).
     const dataPorConcursoPorLoteria = { mega: {}, lotofacil: {}, quina: {}, maismilionaria: {}, diadesorte: {}, duplasena: {} };
-
-    const minPicksPorTipo = { mega: 6, lotofacil: 15, quina: 5, maismilionaria: 6, diadesorte: 7, duplasena: 6 };
-    // Do maior pro menor — usado pra achar a MELHOR faixa batida num
-    // concurso (a Quina só sorteia 5 dezenas, então não tem faixa 6).
-    // +Milionária aqui é só a parte NÚMEROS (k=6, igual Mega) — o trevo
-    // não entra nesse ranking resumido do dashboard (ver detalhe na
-    // tela de conferência, script.js, que já cruza os dois).
-    // Dia de Sorte premia 7, 6, 5 e 4 acertos (+ Mês da Sorte, à parte).
-    // Dupla Sena premia 6, 5, 4 e 3 acertos em cada um dos 2 sorteios.
-    const tiersPorTipo = { mega: [6,5,4,3,2], lotofacil: [15,14,13,12,11], quina: [5,4,3,2], maismilionaria: [6,5,4,3,2], diadesorte: [7,6,5,4], duplasena: [6,5,4,3] };
 
     // Cartões por loteria (card "Total de Cartões" do dashboard, linha de
     // baixo) — achado real: atualizarDashboardEstatisticas calculava isso
@@ -7627,25 +7619,21 @@ function calcularEstatisticas(cartoes, resultados) {
             boloesPorLoteria[chave].maxAcertos = acertos;
         }
 
-        // Ranking top-3 por concurso: soma PRÊMIOS reais, não cartões. Um
-        // cartão de aposta múltipla (mais números que o mínimo da loteria)
-        // vale várias apostas simples de uma vez, cada uma podendo cair
-        // numa faixa — um cartão de 8 números da Mega com 4 acertos rende
-        // 6 quadras (E 16 ternos E 6 duques ao mesmo tempo, não só
-        // "quadra") — mesma lógica de calcularPremios() no site público
-        // (script.js). Contar "1 cartão = 1 prêmio no nível máximo" (como
-        // este código fazia antes) sub-contava qualquer aposta múltipla.
+        // v151: o ranking conta só FAIXAS QUE PAGAM (as oficiais da Caixa,
+        // mesmas do painel de premiados): Mega a partir da quadra, +Milionária
+        // com o trevo exigido, Dia de Sorte com o Mês da Sorte. Antes contava
+        // terno/duque da Mega e ignorava os trevos.
         if (concurso !== null && dezenasSorteadas.length > 0 && porConcursoPorLoteria[tipo]) {
             const pc = porConcursoPorLoteria[tipo];
             if (!pc[concurso]) pc[concurso] = {};
-            // Dupla Sena: o cartão concorre nos 2 sorteios — soma as faixas dos dois.
-            for (const a of (acertos2 === null ? [acertos1] : [acertos1, acertos2])) {
-                const faixas = contarPremiosPorFaixaAdmin(cartao.numeros.length, a, minPicksPorTipo[tipo]);
-                for (const [j, qtd] of Object.entries(faixas)) {
-                    pc[concurso][j] = (pc[concurso][j] || 0) + qtd;
-                }
+            const r = resultados[tipo][concurso];
+            const res = { numeros: dezenasSorteadas, numeros2: dezenasSorteadas2, trevos: r.trevos || [], mesSorte: r.mesSorte || null };
+            for (const f of _faixasConsolidado(tipo, null)) {
+                const q = _qtdFaixaCartao(tipo, cartao, res, f);
+                if (q > 0) { const k = _chaveFaixaTop(tipo, f); pc[concurso][k] = (pc[concurso][k] || 0) + q; }
             }
         }
+
     }
 
     // Top 3 concursos por loteria (só concursos com resultado conferido e
@@ -7653,7 +7641,6 @@ function calcularEstatisticas(cartoes, resultados) {
     // solto não é uma conquista, é ruído). Pra cada concurso, o "nível"
     // exibido é o MAIOR com prêmio real (> 0), e a quantidade é a soma de
     // prêmios reais nesse nível — não mais contagem de cartões.
-    const limiarPremio = { mega: 2, lotofacil: 11, quina: 2, maismilionaria: 2, diadesorte: 4, duplasena: 3 };
     // Pedido do usuário: eram os 3 maiores, depois os 5, agora são os 10
     // — a chave `top3PorLoteria` ficou com nome desatualizado (renomear
     // quebraria os testes e outros call sites sem ganho real, já que é
@@ -7662,22 +7649,25 @@ function calcularEstatisticas(cartoes, resultados) {
     const QTD_TOP_CONCURSOS = 10;
     const top3PorLoteria = { mega: [], lotofacil: [], quina: [], maismilionaria: [], diadesorte: [], duplasena: [] };
     for (const tipo of ['mega', 'lotofacil', 'quina', 'maismilionaria', 'diadesorte', 'duplasena']) {
-        const tiers = tiersPorTipo[tipo];
+        // v151: ordem das faixas que pagam, da melhor pra pior
+        const ordem = [...new Set(_faixasConsolidado(tipo, null).map(f => _chaveFaixaTop(tipo, f)))];
         top3PorLoteria[tipo] = Object.keys(porConcursoPorLoteria[tipo])
             .map(concurso => {
                 const porFaixa = porConcursoPorLoteria[tipo][concurso];
-                const melhorTier = tiers.find(t => porFaixa[t] > 0);
-                if (melhorTier === undefined) return null;
-                return {
-                    concurso, maxAcertos: melhorTier, quantidade: porFaixa[melhorTier],
-                    data: dataPorConcursoPorLoteria[tipo][concurso] || null
-                };
+                const pos = ordem.findIndex(k => porFaixa[k] > 0);
+                if (pos < 0) return null;  // nada premiado neste concurso
+                const k = ordem[pos];
+                const item = { concurso, maxAcertos: _acertosDaChaveTop(k), quantidade: porFaixa[k],
+                    data: dataPorConcursoPorLoteria[tipo][concurso] || null };
+                const rot = _rotuloChaveTop(tipo, k);
+                if (rot) item.rotulo = rot;
+                Object.defineProperty(item, '_pos', { value: pos });
+                return item;
             })
-            .filter(item => item && item.maxAcertos >= limiarPremio[tipo])
-            // desempate por quantidade de prêmios no nível, não só pelo
-            // número do concurso: 2 quadras no mesmo concurso é mais
-            // notável que 1 quadra em outro
-            .sort((a, b) => b.maxAcertos - a.maxAcertos || b.quantidade - a.quantidade || Number(a.concurso) - Number(b.concurso))
+            .filter(Boolean)
+            // desempate por quantidade de prêmios na faixa: 2 quadras no
+            // mesmo concurso é mais notável que 1 quadra em outro
+            .sort((a, b) => a._pos - b._pos || b.quantidade - a.quantidade || Number(a.concurso) - Number(b.concurso))
             .slice(0, QTD_TOP_CONCURSOS);
     }
 
@@ -7742,6 +7732,29 @@ function combinacaoAdmin(n, k) {
 // Duplicada em script.js como contarPremiosPorFaixa() (sem build step
 // pra compartilhar módulo entre as páginas) — mantenha as duas
 // sincronizadas.
+// v151: chave de faixa do Top. Dupla Sena junta os 2 sorteios na mesma
+// faixa (terno do 1º + terno do 2º = 2 ternos); +Milionária fica por faixa
+// oficial (o trevo muda a faixa); Dia de Sorte tem o Mês da Sorte.
+function _chaveFaixaTop(tipo, f) {
+    if (f.mes) return 'mes';
+    if (tipo === 'maismilionaria') return 'f' + f.faixa;
+    return 'a' + f.acertos;
+}
+function _acertosDaChaveTop(k) {
+    if (k === 'mes') return null;
+    if (k[0] === 'a') return Number(k.slice(1));
+    const f = _faixasConsolidado('maismilionaria', null).find(x => 'f' + x.faixa === k);
+    return f ? f.acertos : null;
+}
+function _rotuloChaveTop(tipo, k) {
+    if (k === 'mes') return 'Mês da Sorte';
+    if (tipo !== 'maismilionaria') return null;
+    const f = _faixasConsolidado('maismilionaria', null).find(x => 'f' + x.faixa === k);
+    if (!f) return null;
+    const t = f.trevos.length === 1 ? f.trevos[0] : null;
+    return `${f.acertos} acertos + ${t === null ? '0 ou 1 trevo' : `${t} trevo${t === 1 ? '' : 's'}`}`;
+}
+
 function contarPremiosPorFaixaAdmin(qtdNumeros, acertos, k) {
     const porFaixa = {};
     const jMin = Math.max(0, k - (qtdNumeros - acertos));
@@ -7797,12 +7810,12 @@ function atualizarDashboardEstatisticas(stats) {
 
         const top3 = stats.top3PorLoteria?.[loteria] || [];
         if (top3.length === 0) {
-            elDet.innerHTML = '<div class="rank-empty">Nenhum resultado conferido ainda</div>';
+            elDet.innerHTML = '<div class="rank-empty">Nenhum concurso premiado ainda</div>';
             continue;
         }
 
         elDet.innerHTML = top3.map((item, i) => {
-            const texto = formatarTierAcerto(loteria, item.maxAcertos, item.quantidade);
+            const texto = item.rotulo ? `${item.quantidade} - ${item.rotulo}` : formatarTierAcerto(loteria, item.maxAcertos, item.quantidade);
             const classeBadge = i < 3 ? ` n${i + 1}` : '';
             // Data do sorteio ao lado do concurso (pedido do usuário) — a
             // API da Caixa já manda em "DD/MM/AAAA", então mostra direto,
