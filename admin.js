@@ -9901,6 +9901,44 @@ async function _consRenderizar() {
     cont.querySelectorAll('[data-prem-data]').forEach(btn => btn.onclick = () => informarDataReciboManual(btn.dataset.premData));
     const btnCopPrem = document.getElementById('btnPremCopiar');
     if (btnCopPrem) btnCopPrem.onclick = () => _copiarListaPremiados(loteria, concurso, r, _consCache.nomesLot || {});
+    const btnEnv = document.getElementById('btnPremEnviarCaixa');
+    if (btnEnv) btnEnv.onclick = () => _enviarNossaParteDesktop(loteria, concurso, res, r, btnEnv);
+}
+
+// v152: a "nossa parte a sacar" do concurso vai pra fila premiacoes_pendentes
+// com id fixo (conf_<loteria>_<concurso>): o programa do computador importa
+// uma vez só (origem_doc_id) e, ao abrir, pergunta como lançar na Caixa.
+function nossaParteConcurso(r) {
+    const lista = (r && r.premiados) || [];
+    return {
+        soma: Math.round(lista.reduce((s, p) => s + (p.nossa || 0), 0) * 100) / 100,
+        faltam: lista.filter(p => p.nossa === null || p.nossa === undefined).length,
+        cartoes: lista.length
+    };
+}
+
+async function _enviarNossaParteDesktop(loteria, concurso, res, r, btn) {
+    const { soma, faltam, cartoes } = nossaParteConcurso(r);
+    if (!(soma > 0)) return;
+    const nome = `${ROTULO_LOTERIA[loteria] || loteria} ${concurso}`;
+    if (!confirm(`Enviar a nossa parte de ${nome} (${_brl(soma)}) para o programa do computador?\n\n`
+        + 'Ela entra em Premiações e, ao abrir, o programa pergunta como lançar na Caixa por Loteria.'
+        + (faltam ? `\n\n⚠️ ${faltam} cartão(ões) sem cotas registradas ficam de fora desse valor.` : '')
+        + '\n\nNão registre este mesmo prêmio de novo na aba Premiações.')) return;
+    const ref = db.collection('premiacoes_pendentes').doc(`conf_${loteria}_${concurso}`);
+    btn.disabled = true;
+    try {
+        if ((await ref.get()).exists) { showToast('ℹ️ Este prêmio já está na fila, esperando o computador abrir.', 'warning'); return; }
+        await ref.set({
+            bolaoNome: '', loteria, concurso: String(concurso), dataSorteio: (res && res.dataSorteio) || '',
+            valorPremio: soma, descricao: `Nossa parte · ${cartoes} cartão(ões) premiado(s)`,
+            criadoEm: new Date().toISOString(), origem: 'conferencia'
+        });
+        showToast('✅ Enviado! O computador recebe ao abrir (ou em "Verificar Prêmios do Site").', 'success');
+    } catch (e) {
+        console.error('Erro ao enviar a nossa parte:', e);
+        showToast('❌ Não consegui enviar: ' + e.message, 'error');
+    } finally { btn.disabled = false; }
 }
 
 // v149: bloco da direita do cartão premiado — NOSSA PARTE grande, prêmio do cartão embaixo.
@@ -9958,6 +9996,7 @@ function painelPremiadosHtml(loteria, res, r, nomesLot) {
         <div class="prem-resumo">${lista.length} ${lista.length === 1 ? 'cartão premiado' : 'cartões premiados'} em ${porBolao.length} ${porBolao.length === 1 ? 'bolão' : 'bolões'} · ordenados pela data/hora da compra · dezenas sorteadas em verde
 </div>
         <button type="button" class="btn btn-secondary btn-sm" id="btnPremCopiar">📋 Copiar lista de resgate</button>
+        ${lista.some(p => p.nossa > 0) ? '<button type="button" class="btn btn-success btn-sm" id="btnPremEnviarCaixa">📤 Enviar nossa parte para o computador</button>' : ''}
         ${porBolao.map(g => `<div class="prem-bolao">
             <div class="prem-bolao-nome">${escapeHtml(g.nome)} <span>· ${g.itens.length} ${g.itens.length === 1 ? 'cartão' : 'cartões'}</span></div>
             ${g.itens.map(cartaoHtml).join('')}

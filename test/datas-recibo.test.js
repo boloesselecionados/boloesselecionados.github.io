@@ -113,3 +113,13 @@ test('v149: premiado traz a nossa parte (cota = prêmio × nossas ÷ total; excl
   assert.match(admin._nossaParteHtml(p('x')), /NOSSA PARTE · 3 de 10 cotas.*R\$\s?300,00.*prêmio do cartão R\$\s?1\.?000,00/s);
   assert.match(admin._nossaParteHtml(p('z')), /faltam as cotas do recibo/);
 });
+
+test('v152: nossa parte do concurso soma só cartões com cotas', () => {
+    const ctx = loadBrowserScript('admin.js');
+    const r = { premiados: [{ nossa: 10.105 }, { nossa: 5 }, { nossa: null }] };
+    const x = ctx.nossaParteConcurso(r);
+    assert.strictEqual(x.soma, 15.11);
+    assert.strictEqual(x.faltam, 1);
+    assert.strictEqual(x.cartoes, 3);
+    assert.strictEqual(ctx.nossaParteConcurso({}).soma, 0);
+});

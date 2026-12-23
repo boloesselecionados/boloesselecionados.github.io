@@ -1981,6 +1981,13 @@ class Database:
             # v8.5: 1 = já gravou qualificaAlertaSaldoBaixo no Firebase
             # (ver _rsv_qualificar_alertas_pendentes).
             "ALTER TABLE reservas_pessoas ADD COLUMN alerta_qualifica_ok INTEGER DEFAULT 0",
+            # v9.2: prêmio -> Caixa por Loteria. As premiações que já
+            # existiam ficam 'antigo' (não perguntam nada); as novas
+            # entram 'pendente' e o programa pergunta ao abrir.
+            # 'lancado' = já entrou na Caixa; 'ignorado' = não entra.
+            "ALTER TABLE premiacoes ADD COLUMN caixa_status TEXT DEFAULT 'antigo'",
+            # v9.2: movimento da Caixa criado a partir de uma premiação.
+            "ALTER TABLE reserva_caixa ADD COLUMN premiacao_id INTEGER",
         ]
         for m in migs:
             try: c.execute(m)
@@ -3252,7 +3259,7 @@ def _fila_listar():
             return docs
 
 
-VERSAO_DESKTOP = "v9.1"
+VERSAO_DESKTOP = "v9.2"
 
 # v9.1: bolão da premiação escolhido no próprio formulário (padrão: nenhum).
 PREM_SEM_BOLAO = "— Nenhum (só a loteria) —"
@@ -3261,6 +3268,52 @@ PREM_SEM_BOLAO = "— Nenhum (só a loteria) —"
 def _prem_itens_bolao(boloes):
     """Itens do combo de bolão da premiação: "Nenhum" + "Nome (ID: n)"."""
     return [PREM_SEM_BOLAO] + [f"{b['nome']} (ID: {b['id']})" for b in boloes]
+
+
+def _caixa_saldos(conn):
+    """v9.2: saldo da Caixa por loteria (entradas - saídas)."""
+    s = {}
+    for lot, tipo, v in conn.execute(
+            "SELECT loteria, tipo, SUM(valor) FROM reserva_caixa GROUP BY loteria, tipo"):
+        s[lot] = round(s.get(lot, 0) + (v or 0) * (1 if tipo == "ENTRADA" else -1), 2)
+    return s
+
+
+def _premios_pendentes_caixa(conn):
+    """v9.2: premiações que ainda não foram decididas pra Caixa."""
+    return conn.execute(
+        "SELECT id, loteria, concurso, data_sorteio, valor_premio, descricao "
+        "FROM premiacoes WHERE caixa_status='pendente' ORDER BY id").fetchall()
+
+
+def _caixa_lancar_premio(conn, prem_id, usado=0.0, lot_usado=None, hoje=None):
+    """v9.2: lança o prêmio na Caixa por Loteria numa transação só.
+    usado > 0 = parte da Caixa (sobra de prêmio anterior) foi usada pra
+    jogar esse concurso e ainda não tinha saído: grava a SAÍDA junto,
+    pra o saldo ficar exato. Devolve False se já foi decidido antes."""
+    hoje = (hoje or date.today()).strftime("%d/%m/%Y")
+    with conn:
+        r = conn.execute("SELECT loteria, concurso, valor_premio, caixa_status "
+                         "FROM premiacoes WHERE id=?", (prem_id,)).fetchone()
+        if not r or r[3] != "pendente":
+            return False
+        lot, conc, valor = r[0], (r[1] or "").strip(), r[2] or 0
+        ref = f"{lot} {conc}".strip()
+        sql = ("INSERT INTO reserva_caixa (bolao_id,loteria,tipo,valor,descricao,data_movimento,premiacao_id)"
+               " VALUES (NULL,?,?,?,?,?,?)")
+        if usado and usado > 0:
+            conn.execute(sql, (lot_usado or lot, "SAÍDA", round(usado, 2),
+                               f"Usado no jogo do prêmio {ref}", hoje, prem_id))
+        conn.execute(sql, (lot, "ENTRADA", round(valor, 2), f"Prêmio {ref}", hoje, prem_id))
+        conn.execute("UPDATE premiacoes SET caixa_status='lancado' WHERE id=?", (prem_id,))
+    return True
+
+
+def _caixa_ignorar_premio(conn, prem_id):
+    """v9.2: prêmio que não entra na Caixa (não pergunta mais)."""
+    with conn:
+        conn.execute("UPDATE premiacoes SET caixa_status='ignorado' "
+                     "WHERE id=? AND caixa_status='pendente'", (prem_id,))
 
 
 def _prem_bolao_id(item):
@@ -4300,7 +4353,10 @@ class BolaoApp:
                 except Exception as ex:
                     erro_final = ex
                     break
-            self.root.after(0, lambda: self._concluir_import_premiacoes(dados, erro_final))
+            def _fim():
+                self._concluir_import_premiacoes(dados, erro_final)
+                self._caixa_perguntar_pendentes()  # v9.2
+            self.root.after(0, _fim)
 
         threading.Thread(target=_run, daemon=True).start()
 
@@ -4381,8 +4437,8 @@ class BolaoApp:
                     # trata bolao_id NULL com LEFT JOIN, mostra "-".
                     self.db.execute(
                         "INSERT INTO premiacoes "
-                        "(bolao_id, loteria, concurso, data_sorteio, valor_premio, descricao, data_registro, origem_doc_id) "
-                        "VALUES (NULL,?,?,?,?,?,?,?)",
+                        "(bolao_id, loteria, concurso, data_sorteio, valor_premio, descricao, data_registro, origem_doc_id, caixa_status) "
+                        "VALUES (NULL,?,?,?,?,?,?,?,'pendente')",
                         (loteria, concurso, data_sorteio, valor, desc_final,
                          datetime.now().strftime("%d/%m/%Y %H:%M"), doc_id))
                     # Só conta/avisa quem é NOVO de verdade (ver
@@ -9543,8 +9599,8 @@ class BolaoApp:
         if v<=0: messagebox.showwarning("Atenção","Informe o valor do prêmio!"); return
         lot=self.prem_lot.get()
         self.db.execute(
-            "INSERT INTO premiacoes (bolao_id,loteria,concurso,data_sorteio,valor_premio,descricao,data_registro)"
-            " VALUES (?,?,?,?,?,?,?)",
+            "INSERT INTO premiacoes (bolao_id,loteria,concurso,data_sorteio,valor_premio,descricao,data_registro,caixa_status)"
+            " VALUES (?,?,?,?,?,?,?,'pendente')",
             (bid,lot,self.prem_conc.get().strip(),self.prem_dt.get().strip(),v,
              self.prem_desc.get().strip(),datetime.now().strftime("%d/%m/%Y %H:%M")))
         messagebox.showinfo("Sucesso",f"Premiação de {fmt_brl(v)} ({lot}) registrada!")
@@ -9553,6 +9609,7 @@ class BolaoApp:
         self.prem_bolao_cb.set(PREM_SEM_BOLAO)
         self.prem_dt.delete(0,"end"); self.prem_dt.insert(0,date.today().strftime("%d/%m/%Y"))
         self._load_prem()
+        self._caixa_perguntar_pendentes()  # v9.2
 
     def _load_prem(self):
         self.prem_tree.delete(*self.prem_tree.get_children())
@@ -9636,6 +9693,12 @@ class BolaoApp:
         valor    = item_vals[5]
         if messagebox.askyesno("Confirmar",
             f"Excluir premiação ID {prem_id}?\nLoteria: {loteria}  |  Valor: {valor}"):
+            n_cx = self.db.fetchone("SELECT COUNT(*) AS n FROM reserva_caixa WHERE premiacao_id=?",
+                                    (prem_id,))["n"]
+            if n_cx and messagebox.askyesno("Caixa por Loteria",
+                    f"Este prêmio já entrou na Caixa ({n_cx} movimento(s)).\n"
+                    "Tirar também da Caixa?"):
+                self.db.execute("DELETE FROM reserva_caixa WHERE premiacao_id=?", (prem_id,))
             self.db.execute("DELETE FROM premiacoes WHERE id=?",(prem_id,))
             self._log("Excluir premiação", f"ID {prem_id} — {loteria} — {valor}")
             self._load_prem()
@@ -9721,6 +9784,9 @@ class BolaoApp:
                 "valor_premio=?, descricao=? WHERE id=?",
                 (bolao_id, lot_cb.get(), conc_e.get().strip(), dt_e.get().strip(),
                  v, desc_e.get().strip(), prem_id))
+            # v9.2: a entrada na Caixa feita por este prêmio acompanha
+            self.db.execute("UPDATE reserva_caixa SET valor=?, loteria=? "
+                            "WHERE premiacao_id=? AND tipo='ENTRADA'", (round(v, 2), lot_cb.get(), prem_id))
             win.destroy()
             self._load_prem()
             messagebox.showinfo("Salvo","Premiação atualizada!")
@@ -9852,9 +9918,129 @@ class BolaoApp:
         btn(bh, "✏ Editar",  CORES["btn_laranja"], self._adm_editar,  width=16).pack(side="left", padx=4)
         btn(bh, "🗑 Excluir", CORES["btn_vermelho"], self._adm_excluir, width=16).pack(side="left", padx=4)
 
+    # ── v9.2: prêmio novo -> Caixa por Loteria ──────────────────
+    def _caixa_perguntar_pendentes(self):
+        """Pergunta, um por vez, o que fazer com cada prêmio novo na Caixa.
+        "Agora não" volta a perguntar na próxima vez que o programa abrir."""
+        if getattr(self, "_caixa_dialogo_aberto", False):
+            return
+        adiados = getattr(self, "_caixa_adiados", None)
+        if adiados is None:
+            adiados = self._caixa_adiados = set()
+        pend = [r for r in _premios_pendentes_caixa(self.db.conn) if r["id"] not in adiados]
+        if pend:
+            self._caixa_dialogo_premio(pend[0])
+
+    def _caixa_dialogo_premio(self, r):
+        self._caixa_dialogo_aberto = True
+        conn = self.db.conn
+        bg = CORES["bg_section"]
+        lot, conc, valor = r["loteria"], (r["concurso"] or "").strip(), r["valor_premio"] or 0
+        ref = f"{lot} {conc}".strip()
+        saldos = _caixa_saldos(conn)
+
+        win = tk.Toplevel(self.root)
+        win.title("Prêmio novo — Caixa por Loteria")
+        win.configure(bg=bg); win.resizable(False, False)
+        win.grab_set(); win.lift(); win.focus_force()
+
+        tk.Label(win, text="🏆 PRÊMIO NOVO PARA A CAIXA", bg=bg, fg=CORES["fg_title"],
+                 font=("Arial",12,"bold")).pack(anchor="w", padx=24, pady=(16,2))
+        tk.Label(win, text=f"{ref}  ·  sorteio {r['data_sorteio'] or '-'}", bg=bg, fg="#333",
+                 font=("Arial",10)).pack(anchor="w", padx=24)
+        tk.Label(win, text=fmt_brl(valor), bg=bg, fg="#27ae60",
+                 font=("Arial",22,"bold")).pack(anchor="w", padx=24)
+        tk.Label(win, text=f"Caixa da {lot} hoje: {fmt_brl(saldos.get(lot, 0))}", bg=bg, fg="#555",
+                 font=("Arial",9)).pack(anchor="w", padx=24, pady=(0,12))
+
+        tk.Label(win, text="Para jogar esse concurso, você usou dinheiro da Caixa\n"
+                           "(sobra de prêmio anterior) que ainda não foi lançado como saída?",
+                 bg=bg, fg="#1a2a3a", font=("Arial",10,"bold"), justify="left").pack(anchor="w", padx=24)
+        usou = tk.IntVar(value=0)
+        fr = tk.Frame(win, bg=bg); fr.pack(anchor="w", padx=24, pady=(6,0))
+        tk.Radiobutton(fr, text="Não — só entra o prêmio", variable=usou, value=0, bg=bg,
+                       font=("Arial",10), command=lambda: atualizar()).pack(anchor="w")
+        tk.Radiobutton(fr, text="Sim, usei:", variable=usou, value=1, bg=bg,
+                       font=("Arial",10), command=lambda: atualizar()).pack(anchor="w")
+        fr2 = tk.Frame(win, bg=bg); fr2.pack(anchor="w", padx=50, pady=(2,0))
+        tk.Label(fr2, text="R$", bg=bg, font=("Arial",10)).pack(side="left")
+        val_e = entry(fr2, width=12); val_e.pack(side="left", padx=4)
+        tk.Label(fr2, text="da Caixa de", bg=bg, font=("Arial",10)).pack(side="left", padx=(6,4))
+        lot_cb = ttk.Combobox(fr2, values=LOTERIAS, width=14, state="readonly", font=("Arial",9))
+        lot_cb.set(lot); lot_cb.pack(side="left")
+        tk.Label(win, text="Se essa saída já foi lançada na Caixa, marque \"Não\".", bg=bg, fg="#888",
+                 font=("Arial",8,"italic")).pack(anchor="w", padx=50)
+
+        prev = tk.Label(win, text="", bg="#eef7f0", fg="#1a2a3a", font=("Arial",10,"bold"),
+                        justify="left", padx=10, pady=8)
+        prev.pack(fill="x", padx=24, pady=(12,4))
+
+        def usado():
+            return to_float(val_e.get()) if usou.get() == 1 else 0
+
+        def atualizar(*_):
+            sim = usou.get() == 1
+            val_e.configure(state="normal" if sim else "disabled")
+            lot_cb.configure(state="readonly" if sim else "disabled")
+            u, lu = usado(), lot_cb.get() or lot
+            novo = dict(saldos)
+            novo[lot] = round(novo.get(lot, 0) + valor, 2)
+            if u > 0:
+                novo[lu] = round(novo.get(lu, 0) - u, 2)
+            linhas = [f"Depois: Caixa da {lot} = {fmt_brl(novo[lot])}"]
+            if u > 0 and lu != lot:
+                linhas.append(f"            Caixa da {lu} = {fmt_brl(novo[lu])}")
+            prev.configure(text="\n".join(linhas))
+
+        val_e.bind("<KeyRelease>", atualizar)
+        lot_cb.bind("<<ComboboxSelected>>", atualizar)
+        atualizar()
+
+        def fechar():
+            try: win.grab_release()
+            except Exception: pass
+            win.destroy()
+            self._caixa_dialogo_aberto = False
+            try: self._load_res()
+            except Exception: pass
+            self.root.after(150, self._caixa_perguntar_pendentes)
+
+        def lancar():
+            u, lu = usado(), lot_cb.get() or lot
+            if usou.get() == 1 and u <= 0:
+                messagebox.showwarning("Atenção", "Informe quanto da Caixa foi usado (ou marque \"Não\").",
+                                       parent=win); return
+            if u > 0 and u > saldos.get(lu, 0) + 0.005:
+                if not messagebox.askyesno("Atenção",
+                        f"A Caixa da {lu} tem {fmt_brl(saldos.get(lu, 0))}.\n"
+                        f"Usar {fmt_brl(u)} deixa ela negativa. Lançar assim mesmo?", parent=win):
+                    return
+            if _caixa_lancar_premio(conn, r["id"], u, lu):
+                self._log("Prêmio na Caixa",
+                          f"Premiação {r['id']} — {ref} — {fmt_brl(valor)}"
+                          + (f" (usado {fmt_brl(u)} da Caixa de {lu})" if u > 0 else ""))
+            fechar()
+
+        def depois():
+            self._caixa_adiados.add(r["id"])
+            fechar()
+
+        def nao_lancar():
+            if messagebox.askyesno("Confirmar", f"Este prêmio ({ref}, {fmt_brl(valor)}) não vai entrar na Caixa "
+                                   "e o programa não pergunta mais. Confirma?", parent=win):
+                _caixa_ignorar_premio(conn, r["id"])
+                fechar()
+
+        bf = tk.Frame(win, bg=bg); bf.pack(fill="x", padx=24, pady=(10,16))
+        btn(bf, "✅ Lançar na Caixa", CORES["btn_verde"], lancar, width=18).pack(side="left")
+        btn(bf, "Agora não", CORES["btn_azul"], depois, width=12).pack(side="left", padx=6)
+        btn(bf, "Não lançar este prêmio", CORES["btn_vermelho"], nao_lancar, width=20).pack(side="left")
+        win.protocol("WM_DELETE_WINDOW", depois)
+
     def _reg_mov_res(self):
-        bid=self.bid.get()
-        if not bid: messagebox.showwarning("Atenção","Selecione um bolão!"); return
+        # v9.2: a Caixa é por loteria; o movimento não herda mais o bolão
+        # aberto no topo da janela (mesmo defeito corrigido nas premiações).
+        bid=None
         v=to_float(self.res_val.get())
         if v<=0: messagebox.showwarning("Atenção","Informe um valor!"); return
         lot=self.res_lot.get()
