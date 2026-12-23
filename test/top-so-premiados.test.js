@@ -35,3 +35,16 @@ test('Dia de Sorte: só o Mês da Sorte também conta, abaixo de 4 pontos', () =
   ], res, 'diadesorte');
   assert.deepEqual(t.map(x => [x.concurso, x.rotulo || x.maxAcertos]), [['8', 4], ['7', 'Mês da Sorte']]);
 });
+
+test('v153: Top mostra as demais faixas que pagam, em ordem', () => {
+  const res = { lotofacil: { 3805: { numeros: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] } } };
+  // 16 dezenas com 14 acertos: 2 de 14 pontos e 14 de 13 pontos
+  const t = top([{ tipo: 'lotofacil', concurso: '3805', numeros: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 21] }], res, 'lotofacil');
+  assert.equal(t[0].maxAcertos, 14);
+  assert.equal(t[0].quantidade, 2);
+  assert.deepEqual(t[0].outras.map(o => o.texto), ['+ 14 de 13 pontos']);
+  assert.equal(admin._textoOutraFaixaTop('mega', 'a5', 2), '+ 2 quinas');
+  assert.equal(admin._textoOutraFaixaTop('mega', 'a4', 1), '+ 1 quadra');
+  assert.equal(admin._textoOutraFaixaTop('diadesorte', 'mes', 3), '+ 3 Mês da Sorte');
+  assert.equal(admin._textoOutraFaixaTop('maismilionaria', 'f8', 1), '+ 1 de 3 acertos + 1 trevo');
+});

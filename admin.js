@@ -7661,6 +7661,10 @@ function calcularEstatisticas(cartoes, resultados) {
                     data: dataPorConcursoPorLoteria[tipo][concurso] || null };
                 const rot = _rotuloChaveTop(tipo, k);
                 if (rot) item.rotulo = rot;
+                // v153: as demais faixas que pagam no mesmo concurso (texto menor)
+                const outras = ordem.slice(pos + 1).filter(x => porFaixa[x] > 0)
+                    .map(x => ({ quantidade: porFaixa[x], texto: _textoOutraFaixaTop(tipo, x, porFaixa[x]) }));
+                if (outras.length) item.outras = outras;
                 Object.defineProperty(item, '_pos', { value: pos });
                 return item;
             })
@@ -7746,6 +7750,18 @@ function _acertosDaChaveTop(k) {
     const f = _faixasConsolidado('maismilionaria', null).find(x => 'f' + x.faixa === k);
     return f ? f.acertos : null;
 }
+// v153: linha menor do Top, ex.: "+ 42 de 13 pontos", "+ 2 quinas".
+function _textoOutraFaixaTop(tipo, k, q) {
+    if (k === 'mes') return `+ ${q} Mês da Sorte`;
+    const rot = _rotuloChaveTop(tipo, k);
+    if (rot) return `+ ${q} de ${rot}`;
+    const a = _acertosDaChaveTop(k);
+    if (tipo === 'lotofacil' || tipo === 'diadesorte') return `+ ${q} de ${a} pontos`;
+    const nomes = { 6: 'sena', 5: 'quina', 4: 'quadra', 3: 'terno', 2: 'duque' };
+    const nome = nomes[a];
+    return nome ? `+ ${q} ${nome}${q > 1 ? 's' : ''}` : `+ ${q} de ${a} acertos`;
+}
+
 function _rotuloChaveTop(tipo, k) {
     if (k === 'mes') return 'Mês da Sorte';
     if (tipo !== 'maismilionaria') return null;
@@ -7829,6 +7845,7 @@ function atualizarDashboardEstatisticas(stats) {
                     <span class="rank-badge${classeBadge}">${i + 1}</span>
                     <span class="rank-label">Concurso ${escapeHtml(String(item.concurso))}${dataLabel}</span>
                     <span class="rank-value">${escapeHtml(texto)}</span>
+                    ${item.outras ? `<div class="rank-subs">${item.outras.map(o => `<span class="rank-sub">${escapeHtml(o.texto)}</span>`).join('')}</div>` : ''}
                 </div>`;
         }).join('');
     }
