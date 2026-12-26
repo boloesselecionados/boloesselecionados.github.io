@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Projetos · Administração</title>
+<link rel="icon" href="icon-admin.png">
+<style>
+  :root { --verde: #15803d; --verde-claro: #dcfce7; --azul: #1d4ed8; --cinza: #475569; --borda: #cbd5e1; --fundo: #f1f5f9; --erro: #b91c1c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", system-ui, sans-serif; background: var(--fundo); color: #0f172a; font-size: 16px; }
+  header { background: #0f172a; color: #fff; padding: 14px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  header a { color: #cbd5e1; text-decoration: none; font-size: 14px; }
+  header h1 { font-size: 18px; margin: 0; flex: 1; }
+  main { max-width: 860px; margin: 0 auto; padding: 14px; }
+  .card { background: #fff; border-radius: 16px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(15,23,42,.08); }
+  .card h2 { font-size: 17px; margin: 0 0 10px; }
+  label { display: block; font-size: 13px; color: var(--cinza); margin: 10px 0 4px; font-weight: 600; }
+  input, select, textarea { width: 100%; padding: 10px; font-size: 16px; border: 1px solid var(--borda); border-radius: 10px; background: #fff; font-family: inherit; }
+  textarea { min-height: 160px; font-family: ui-monospace, Consolas, monospace; font-size: 14px; }
+  .grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0 12px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--borda); background: #fff; font-size: 15px; font-weight: 600; cursor: pointer; color: #0f172a; }
+  .btn.prim { background: var(--verde); border-color: var(--verde); color: #fff; }
+  .btn.azul { background: var(--azul); border-color: var(--azul); color: #fff; }
+  .btn.peq { padding: 6px 10px; font-size: 13px; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .linha { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .dica { font-size: 13px; color: var(--cinza); margin-top: 6px; line-height: 1.45; }
+  .erros { color: var(--erro); font-size: 14px; margin: 8px 0 0; padding-left: 18px; }
+  .ok { color: var(--verde); font-weight: 600; font-size: 14px; margin-top: 8px; }
+  .trava { background: #fef3c7; color: #92400e; border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-top: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
+  th { font-size: 12px; color: var(--cinza); text-transform: uppercase; letter-spacing: .5px; }
+  td input { padding: 6px 8px; font-size: 14px; }
+  .tab-wrap { overflow-x: auto; }
+  .chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .chip.apurado { background: var(--verde-claro); color: #166534; }
+  .chip.aguardando { background: #e0e7ff; color: #3730a3; }
+  .chip.cancelado { background: #fee2e2; color: #991b1b; }
+  .dias label { display: inline-flex; align-items: center; gap: 4px; margin: 4px 10px 4px 0; font-weight: 500; color: #0f172a; }
+  .dias input { width: auto; }
+  #aviso { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; display: none; z-index: 50; max-width: 92vw; }
+  .modal { position: fixed; inset: 0; background: rgba(15,23,42,.6); display: none; align-items: center; justify-content: center; padding: 14px; z-index: 40; }
+  .modal .card { width: 100%; max-width: 460px; max-height: 92vh; overflow: auto; }
+  .resumo { white-space: pre-wrap; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <a href="admin.html">← Administração</a>
+  <h1>🎯 Projetos de Lotofácil</h1>
+  <span id="quem" style="font-size:13px;color:#cbd5e1"></span>
+</header>
+<main>
+  <div id="semLogin" class="card" style="display:none">
+    <h2>Entre primeiro</h2>
+    <p class="dica">Esta página usa o mesmo login da administração. Entre por lá e volte aqui.</p>
+    <a class="btn prim" href="admin.html">Ir para a administração</a>
+  </div>
+
+  <div id="app" style="display:none">
+    <div class="card">
+      <div class="linha" style="margin-top:0">
+        <select id="selProjeto" style="flex:1;min-width:200px"></select>
+        <button class="btn" id="btnNovo">+ Novo projeto</button>
+      </div>
+    </div>
+
+    <div class="card" id="cardDados">
+      <h2>1. Dados do projeto</h2>
+      <label for="pNome">Nome</label>
+      <input id="pNome" placeholder="Projeto Lotofácil Fevereiro">
+      <div class="grade">
+        <div><label for="pIni">Início do período</label><input id="pIni" type="date"></div>
+        <div><label for="pFim">Fim do período</label><input id="pFim" type="date"></div>
+        <div><label for="pCotas">Cotas</label><input id="pCotas" type="number" min="1" step="1" inputmode="numeric"></div>
+        <div><label for="pQtd">Cartões por concurso</label><input id="pQtd" type="number" min="1" step="1" value="25" inputmode="numeric"></div>
+      </div>
+      <label for="pModo">Cartões</label>
+      <select id="pModo">
+        <option value="fixo">Os mesmos cartões o mês todo</option>
+        <option value="concurso">Cartões novos a cada concurso</option>
+      </select>
+      <label for="pSelo">Selo no site</label>
+      <input id="pSelo" value="Jogos montados pelos Agentes Evolutivos">
+      <label for="pSlug">Endereço no site</label>
+      <input id="pSlug" placeholder="projeto-lotofacil-fevereiro">
+      <div class="dica" id="pLink"></div>
+      <label style="display:flex;align-items:center;gap:8px;font-weight:500;color:#0f172a"><input type="checkbox" id="pEncerrado" style="width:auto"> Projeto encerrado (só então o site mostra a premiação por cota)</label>
+      <div class="linha"><button class="btn prim" id="btnSalvarDados">Salvar dados</button></div>
+    </div>
+
+    <div class="card" id="cardConcursos">
+      <h2>2. Concursos</h2>
+      <div class="dica">A lista é só uma previsão: edite à vontade. Ao buscar o resultado, a data oficial da Caixa substitui a prevista.</div>
+      <div class="grade">
+        <div><label for="cPrimeiro">Primeiro concurso</label><input id="cPrimeiro" type="number" inputmode="numeric" placeholder="ex.: 3894"></div>
+        <div><label for="cSem">Datas sem sorteio</label><input id="cSem" placeholder="08/02/2027, 09/02/2027"></div>
+      </div>
+      <label>Dias com sorteio</label>
+      <div class="dias" id="cDias"></div>
+      <div class="linha">
+        <button class="btn" id="btnPropor">Propor concursos do período</button>
+        <button class="btn" id="btnMaisConcurso">+ Concurso</button>
+      </div>
+      <div class="tab-wrap" style="margin-top:10px">
+        <table>
+          <thead><tr><th>Concurso</th><th>Data</th><th>Cancelado</th><th></th></tr></thead>
+          <tbody id="tbConcursos"></tbody>
+        </table>
+      </div>
+      <div class="dica" id="cResumo"></div>
+      <div class="linha"><button class="btn prim" id="btnSalvarConcursos">Salvar concursos</button></div>
+    </div>
+
+    <div class="card" id="cardCartoes">
+      <h2>3. Cartões</h2>
+      <div id="escolhaConcurso" style="display:none">
+        <label for="selConcursoCartoes">Concurso</label>
+        <select id="selConcursoCartoes"></select>
+      </div>
+      <div id="estadoCartoes"></div>
+      <div id="editorCartoes">
+        <label for="arqCartoes">Arquivo do Agentes Evolutivos (CSV) ou texto (TXT)</label>
+        <input type="file" id="arqCartoes" accept=".csv,.txt,text/plain,text/csv">
+        <div id="planosCsv"></div>
+        <label for="txtCartoes">Ou cole aqui: um cartão por linha, 15 dezenas</label>
+        <textarea id="txtCartoes" placeholder="01 02 03 04 05 06 07 08 09 10 11 12 13 14 15"></textarea>
+        <div id="valCartoes"></div>
+        <div class="linha"><button class="btn prim" id="btnSalvarCartoes" disabled>Salvar e publicar cartões</button></div>
+        <div class="dica">Depois do horário do sorteio (20h) os cartões ficam travados: nem a administração consegue alterá-los.</div>
+      </div>
+    </div>
+
+    <div class="card" id="cardApuracao">
+      <h2>4. Apuração</h2>
+      <div class="linha" style="margin-top:0">
+        <button class="btn azul" id="btnBuscarTodos">Buscar na Caixa os que faltam</button>
+        <button class="btn" id="btnRecalcular">Recalcular e atualizar o site</button>
+      </div>
+      <div class="dica" id="apResumo"></div>
+      <div class="tab-wrap" style="margin-top:10px">
+        <table>
+          <thead><tr><th>Concurso</th><th>Situação</th><th>Melhor</th><th>Prêmio</th><th></th></tr></thead>
+          <tbody id="tbApuracao"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div class="modal" id="modalManual">
+  <div class="card">
+    <h2 id="mmTitulo">Digitar resultado</h2>
+    <div class="dica">Use quando a consulta à Caixa falhar. Os valores dos prêmios vêm do rateio oficial publicado pela Caixa; deixe em branco a faixa cujo valor ainda não saiu.</div>
+    <label for="mmData">Data do sorteio</label><input id="mmData" type="date">
+    <label for="mmDezenas">15 dezenas sorteadas</label><input id="mmDezenas" placeholder="02 03 06 07 09 10 11 12 13 14 15 16 17 21 24">
+    <div class="grade" id="mmValores"></div>
+    <ul class="erros" id="mmErros"></ul>
+    <div class="linha"><button class="btn prim" id="mmSalvar">Salvar resultado</button><button class="btn" id="mmCancelar">Cancelar</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modalResumo">
+  <div class="card">
+    <h2>Resumo para o WhatsApp</h2>
+    <div class="resumo" id="mrTexto"></div>
+    <div class="linha"><button class="btn prim" id="mrCopiar">Copiar</button><a class="btn" id="mrWhats" target="_blank" rel="noopener">Abrir no WhatsApp</a><button class="btn" id="mrFechar">Fechar</button></div>
+  </div>
+</div>
+
+<div id="aviso" role="status"></div>
+
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-analytics-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-check-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="app-check-config.js"></script>
+<script src="projeto-core.js"></script>
+<script src="projetos-admin.js"></script>
+</body>
+</html>

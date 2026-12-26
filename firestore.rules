@@ -318,6 +318,33 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // v160: Projetos de Lotofácil (ex.: "Projeto Lotofácil Fevereiro").
+    // Dados do projeto e conferência: só o admin. Cartões em
+    // projetos/{id}/cartoes/{chave} ("fixos" ou o número do concurso),
+    // com o momento do sorteio em `sorteioEm`: depois desse horário nem
+    // o admin consegue trocar ou apagar os cartões (trava no banco, não
+    // só na tela). Criar com sorteioEm já vencido também é recusado.
+    match /projetos/{id} {
+      allow read, write: if isAdmin();
+      match /cartoes/{chave} {
+        allow read: if isAdmin();
+        allow create: if isAdmin() && request.resource.data.sorteioEm is timestamp
+                      && request.time < request.resource.data.sorteioEm;
+        allow update: if isAdmin() && request.time < resource.data.sorteioEm
+                      && request.resource.data.sorteioEm is timestamp
+                      && request.time < request.resource.data.sorteioEm;
+        allow delete: if isAdmin() && request.time < resource.data.sorteioEm;
+      }
+    }
+    // Resumo público do projeto (1 documento por projeto, montado pelo
+    // admin): o site abre pelo nome; listar todos é proibido. Não leva
+    // cotas, valor de cota, arrecadação, custo, sobra nem taxa.
+    match /projetos_publico/{slug} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if isAdmin();
+    }
+
     // v140: vitrine do site público — 1 pacote por concurso
     // ({loteria}_{concurso}), montado pelo admin a partir de "cartoes".
     // O site abre um pacote pelo nome (get), mas LISTAR a coleção é
