@@ -55,3 +55,11 @@ test('v147: lista agrupada por bolão na ordem da lista, vazio vira Sem Bolão',
     assert.deepEqual(plano(g.map(x => [x.nome, x.cartoes.map(c => c.id)])), [['B', ['a', 'c']], ['A', ['b']], ['Sem Bolão', ['d']]]);
     assert.deepEqual(plano(admin.agruparCartoesPorBolao([])), []);
 });
+
+// v155: bolão criado no admin usa o mesmo id que o desktop geraria
+// (_bolao_doc_id, fallback por slug) — assim o desktop liga sem duplicar.
+test('idBolaoSite segue o slug do desktop', () => {
+  assert.equal(admin.idBolaoSite('Time Design'), 'bolao_time_design');
+  assert.equal(admin.idBolaoSite('  Lotofácil – 24 Concursos! '), 'bolao_lotofacil_24_concursos');
+  assert.equal(admin.idBolaoSite('+++'), 'bolao_novo');
+});

@@ -3259,7 +3259,7 @@ def _fila_listar():
             return docs
 
 
-VERSAO_DESKTOP = "v9.3"
+VERSAO_DESKTOP = "v9.4"
 
 # v9.1: bolão da premiação escolhido no próprio formulário (padrão: nenhum).
 PREM_SEM_BOLAO = "— Nenhum (só a loteria) —"
@@ -3371,6 +3371,73 @@ def _sugestao_adm(db):
                   if r["telefone"] and _sem_acento(r["nome"]) == _sem_acento(nome)]
         tel = iguais[0]["telefone"] if len(iguais) == 1 else ""
     return {"nome": nome, "telefone": tel, "paga": int(b["adm_paga"] or 0)}
+
+
+def _boloes_site_para_local(conn, itens, hoje=None):
+    """v9.4: bolões criados no admin do site (campo criadoNoSite) entram
+    sozinhos aqui. itens: [{"doc_id","titulo","loteria"(chave web),"valorPorCota"}].
+    Já ligado (mesmo firebase_doc_id): nada. Mesmo nome sem ligação: só liga.
+    Senão: cria o bolão (sem trocar o bolão ativo do topo).
+    Retorna a lista de nomes criados."""
+    hoje = hoje or date.today()
+    criados = []
+    with conn:
+        c = conn.cursor()
+        for it in itens:
+            doc_id = (it.get("doc_id") or "").strip()
+            titulo = (it.get("titulo") or "").strip()
+            if not doc_id or not titulo:
+                continue
+            if c.execute("SELECT 1 FROM boloes WHERE firebase_doc_id=?", (doc_id,)).fetchone():
+                continue
+            r = c.execute("SELECT id, COALESCE(firebase_doc_id,'') FROM boloes "
+                          "WHERE LOWER(TRIM(nome))=LOWER(?) ORDER BY id DESC", (titulo,)).fetchone()
+            if r:
+                if not r[1]:
+                    c.execute("UPDATE boloes SET firebase_doc_id=? WHERE id=?", (doc_id, r[0]))
+                continue
+            loteria = LOTERIA_WEB_PARA_DESKTOP.get(it.get("loteria") or "mega", "Mega-Sena")
+            try:
+                cota = round(float(it.get("valorPorCota") or 0), 2)
+            except (TypeError, ValueError):
+                cota = 0.0
+            c.execute("INSERT INTO boloes (nome,loteria,data_inicio,num_participantes,valor_total,"
+                      "valor_parcela,descricao,status,adm_nome,adm_paga,firebase_doc_id) "
+                      "VALUES (?,?,?,0,0,?,?,'INATIVO','',0,?)",
+                      (titulo, loteria, hoje.strftime("%d/%m/%Y"), cota,
+                       "Criado no admin do site", doc_id))
+            criados.append(titulo)
+    return criados
+
+
+def _listar_boloes_criados_no_site():
+    """v9.4: lê do Firestore os bolões com criadoNoSite=true (só os campos
+    necessários, paginado). Levanta exceção em erro de rede/login."""
+    import urllib.request, urllib.parse, json
+    itens, token = [], None
+    campos = ["titulo", "loteria", "valorPorCota", "criadoNoSite"]
+    while True:
+        q = [("pageSize", "300")] + [("mask.fieldPaths", f) for f in campos]
+        if token:
+            q.append(("pageToken", token))
+        req = urllib.request.Request(FIREBASE_BASE + "?" + urllib.parse.urlencode(q),
+                                     method="GET", headers=_firebase_headers())
+        with urllib.request.urlopen(req, timeout=15) as r:
+            dados = json.loads(r.read().decode("utf-8"))
+        for d in dados.get("documents", []):
+            f = d.get("fields", {})
+            if not f.get("criadoNoSite", {}).get("booleanValue"):
+                continue
+            v = f.get("valorPorCota", {})
+            itens.append({
+                "doc_id": d["name"].split("/")[-1],
+                "titulo": f.get("titulo", {}).get("stringValue", ""),
+                "loteria": f.get("loteria", {}).get("stringValue", "mega"),
+                "valorPorCota": v.get("doubleValue", v.get("integerValue", 0)),
+            })
+        token = dados.get("nextPageToken")
+        if not token:
+            return itens
 
 
 def _criar_bolao(conn, bolao, adm=None, hoje=None):
@@ -4051,6 +4118,8 @@ class BolaoApp:
         # Premiações continua no modelo de fila (fora do escopo da
         # sincronização ao vivo — ver _importar_premiacoes_pendentes_web).
         self._importar_premiacoes_pendentes_web()
+        # v9.4: bolões criados no admin do site entram aqui sozinhos
+        self._importar_boloes_do_site()
         # Reservas: sincronização ao vivo (Rodada 118) — sem fila, sem
         # cooldown, sem botão manual. O laço em segundo plano cuida de
         # tudo sozinho a partir daqui.
@@ -4337,6 +4406,32 @@ class BolaoApp:
                 self.root.after(0, lambda: self._log("Falha ao limpar fila do site", msg))
 
         threading.Thread(target=_run, daemon=False).start()
+
+    def _importar_boloes_do_site(self):
+        """v9.4: traz os bolões criados no admin do site (em segundo plano)."""
+        import threading
+        def _run():
+            try:
+                itens = _listar_boloes_criados_no_site()
+            except Exception as ex:
+                print("Bolões do site não lidos:", ex)
+                return
+            def _fim():
+                try:
+                    criados = _boloes_site_para_local(self.db.conn, itens)
+                except Exception as ex:
+                    print("Bolões do site não gravados:", ex)
+                    return
+                if criados:
+                    try: self._load_boloes_combo()
+                    except Exception: pass
+                    self._status("🆕 Bolão criado no site: " + ", ".join(criados), cor="#1D9E75")
+                    messagebox.showinfo("Bolões criados no site",
+                        "Estes bolões foram criados no admin do site e já estão aqui:\n\n• "
+                        + "\n• ".join(criados)
+                        + "\n\nComplete o valor da cota e os participantes quando quiser.")
+            self.root.after(0, _fim)
+        threading.Thread(target=_run, daemon=True).start()
 
     def _importar_premiacoes_pendentes_web(self):
         """Importa premiações registradas no admin do site (fila

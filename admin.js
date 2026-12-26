@@ -1548,7 +1548,9 @@ function _chaveDataRecibo(rec, campo = null) {
 async function confirmarImportacaoPdf() {
     const cfg = _importConfigAtual();
     if (!cfg.concurso || !cfg.bolao) { showToast('⚠️ Informe concurso e bolão.', 'warning'); return; }
-    if (!confirmarNomeBolao(cfg.bolao)) return;  // v146
+    const _nomeOk = await confirmarNomeBolao(cfg.bolao, cfg.loteria);  // v155
+    if (!_nomeOk) return;
+    cfg.bolao = _nomeOk;
 
     // Monta a fila de jogos a gravar (só PDFs ok, sem divergência
     // pendente, e só os jogos que passaram na validação).
@@ -1977,7 +1979,7 @@ async function existeCartaoDuplicado(tipo, concurso, bolao, numerosOrdenados, tr
 // ADICIONAR CARTÃO ATUAL DA SELEÇÃO
 // ============================================
 async function adicionarCartaoSelecaoAtual() {
-    if (!confirmarNomeBolao(document.getElementById('bolaoIndividualSelecao').value)) return;  // v146
+    if (!(await confirmarNomeBolao(document.getElementById('bolaoIndividualSelecao').value))) return;  // v155
     const concurso = document.getElementById('concursoIndividualSelecao').value;
     const bolao = document.getElementById('bolaoIndividualSelecao').value || 'Bolão Seleção';
     const tipoParticipacao = document.getElementById('tipoCartaoIndividualSelecao').value;
@@ -3129,21 +3131,84 @@ function avaliarNomeBolao(nome, titulos) {
     if (melhor && nota >= 0.6) return { status: 'parecido', sugestao: melhor };
     return { status: 'novo' };
 }
-// Antes de gravar: nome vazio bloqueia; nome que não é bolão pede confirmação
-// (1 vez por nome nesta sessão, pra não perguntar a cada cartão seguido).
-const _nomesBolaoConfirmados = new Set();
-function confirmarNomeBolao(nome) {
+// v155: antes de gravar. Nome vazio bloqueia; nome que ainda não é bolão
+// abre uma janela que CRIA o bolão na hora (página + desktop), com 1 toque.
+// Devolve o nome final (string) ou null = não gravar.
+const NOME_LOTERIA_CURTO = { mega: 'Mega-Sena', lotofacil: 'Lotofácil', quina: 'Quina', maismilionaria: '+Milionária', diadesorte: 'Dia de Sorte', duplasena: 'Dupla Sena', lotomania: 'Lotomania' };
+// Puro (testável): mesmo id que o desktop gera (_bolao_doc_id, fallback por slug).
+function idBolaoSite(titulo) {
+    const s = semAcento(String(titulo || '')).replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase();
+    return 'bolao_' + (s || 'novo');
+}
+async function criarBolaoNoSite(nome, loteria, valorCota) {
+    const titulo = String(nome || '').trim();
+    const base = idBolaoSite(titulo);
+    let id = base;
+    for (let n = 2; n < 20; n++) {
+        const doc = await db.collection('participantes').doc(id).get();
+        if (!doc.exists) break;
+        if (String(doc.data().titulo || '').trim() === titulo) return { id, jaExistia: true };
+        id = `${base}_${n}`;
+    }
+    const dados = {
+        titulo, loteria: loteria || 'mega', valorPorCota: Math.round((Number(valorCota) || 0) * 100) / 100,
+        dataLimite: '', admin: true, participantes: [], criadoNoSite: true, criadoEm: new Date().toISOString()
+    };
+    await db.collection('participantes').doc(id).set(dados);
+    if (!boloes.some(b => b.id === id)) boloes.push({ id, ...dados });
+    atualizarListaBoloesCadastro();
+    return { id, jaExistia: false };
+}
+function _janelaNomeBolao(n, r, loteria) {
+    return new Promise(resolve => {
+        const ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px';
+        const nomeLot = NOME_LOTERIA_CURTO[loteria] || loteria;
+        ov.innerHTML = `<div style="background:#fff;border-radius:18px;max-width:420px;width:100%;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3);font-size:15px;color:#0f172a">
+            <div style="font-weight:700;font-size:17px;margin-bottom:6px">Bolão novo: “${escapeHtml(n)}”</div>
+            <div style="color:#475569;margin-bottom:14px">Ainda não existe. Crie agora e os cartões já aparecem no link do bolão; o computador recebe o bolão sozinho ao abrir.</div>
+            ${r.status === 'parecido' ? `<button type="button" data-acao="sugestao" style="width:100%;padding:12px;border-radius:12px;border:1px solid #f59e0b;background:#fffbeb;color:#92400e;font-weight:600;margin-bottom:10px">Era “${escapeHtml(r.sugestao)}”? Usar este</button>` : ''}
+            <label style="display:block;font-size:13px;color:#475569;margin-bottom:4px">Valor da cota (opcional) · ${escapeHtml(nomeLot)}</label>
+            <input type="number" inputmode="decimal" min="0" step="0.01" id="valorCotaNovoBolao" placeholder="pode deixar em branco" style="box-sizing:border-box;width:100%;padding:10px;font-size:16px;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:12px">
+            <button type="button" data-acao="criar" style="width:100%;padding:14px;border-radius:12px;border:0;background:#16a34a;color:#fff;font-weight:700;font-size:16px">➕ Criar bolão e cadastrar</button>
+            <div style="display:flex;gap:8px;margin-top:10px">
+                <button type="button" data-acao="semcriar" style="flex:1;padding:10px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:13px">Gravar sem criar</button>
+                <button type="button" data-acao="cancelar" style="flex:1;padding:10px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:13px">Cancelar</button>
+            </div></div>`;
+        document.body.appendChild(ov);
+        const fim = v => { ov.remove(); resolve(v); };
+        ov.addEventListener('click', async e => {
+            const b = e.target.closest('[data-acao]');
+            if (!b) { if (e.target === ov) fim(null); return; }
+            const acao = b.dataset.acao;
+            if (acao === 'cancelar') return fim(null);
+            if (acao === 'semcriar') return fim(n);
+            if (acao === 'sugestao') return fim(r.sugestao);
+            b.disabled = true; b.textContent = 'Criando…';
+            try {
+                const res = await criarBolaoNoSite(n, loteria, document.getElementById('valorCotaNovoBolao').value);
+                showToast(res.jaExistia ? `✅ Bolão “${n}” já existia no site` : `✅ Bolão “${n}” criado — o link já funciona`, 'success');
+                fim(n);
+            } catch (err) {
+                console.error('Erro ao criar bolão:', err);
+                b.disabled = false; b.textContent = '➕ Criar bolão e cadastrar';
+                showToast('❌ Não criou o bolão — confira a internet e tente de novo.', 'error');
+            }
+        });
+    });
+}
+async function confirmarNomeBolao(nome, loteria) {
     const n = String(nome || '').trim();
     const titulos = titulosBoloes();
     const r = avaliarNomeBolao(n, titulos);
-    if (r.status === 'vazio') { showToast('⚠️ Escolha o bolão na lista.', 'warning'); return false; }
-    if (r.status === 'ok' || !titulos.length || _nomesBolaoConfirmados.has(n)) return true;
-    const msg = r.status === 'parecido'
-        ? `Nenhum bolão se chama "${n}".\nVocê quis dizer "${r.sugestao}"?\n\nOK = gravar mesmo assim com "${n}"\nCancelar = voltar e corrigir`
-        : `Nenhum bolão de participantes se chama "${n}".\nOs cartões não vão aparecer no link de nenhum bolão.\n\nGravar mesmo assim?`;
-    if (!confirm(msg)) return false;
-    _nomesBolaoConfirmados.add(n);
-    return true;
+    if (r.status === 'vazio') { showToast('⚠️ Escolha o bolão na lista.', 'warning'); return null; }
+    if (r.status === 'ok') return n;
+    const final = await _janelaNomeBolao(n, r, loteria || (typeof loteriaAdmin !== 'undefined' ? loteriaAdmin : 'mega'));
+    if (final && final !== n) {
+        CAMPOS_NOME_BOLAO.forEach(id => { const inp = document.getElementById(id); if (inp && inp.value.trim() === n) inp.value = final; });
+    }
+    if (final) CAMPOS_NOME_BOLAO.forEach(id => atualizarDicaBolao(id));
+    return final;
 }
 const CAMPOS_NOME_BOLAO = ['bolaoIndividual', 'bolaoIndividualSelecao', 'bolaoNomeLote', 'pdfImportBolao'];
 function atualizarListaBoloesCadastro() {
@@ -5403,7 +5468,7 @@ function limparCartaoLote() {
 }
 
 async function gerarLote() {
-    if (!confirmarNomeBolao(document.getElementById('bolaoNomeLote').value)) return;  // v146
+    if (!(await confirmarNomeBolao(document.getElementById('bolaoNomeLote').value))) return;  // v155
     const bolaoNome = document.getElementById('bolaoNomeLote').value.trim() || 'Bolão em Lote';
     const concursoInicial = parseInt(document.getElementById('concursoInicial').value);
     const qtdConcursos = parseInt(document.getElementById('qtdConcursos').value);
@@ -5526,7 +5591,7 @@ async function adicionarCartaoIndividual() {
         return;
     }
     
-    if (!confirmarNomeBolao(document.getElementById('bolaoIndividual').value)) return;  // v146
+    if (!(await confirmarNomeBolao(document.getElementById('bolaoIndividual').value))) return;  // v155
     const concurso = document.getElementById('concursoIndividual').value;
     const bolao = document.getElementById('bolaoIndividual').value || 'Sem Bolão';
     const tipoParticipacao = document.getElementById('tipoCartaoIndividual').value;
@@ -5651,7 +5716,7 @@ async function adicionarCartaoIndividual() {
 }
 
 async function adicionarCartaoIndividualSelecao() {
-    if (!confirmarNomeBolao(document.getElementById('bolaoIndividualSelecao').value)) return;  // v146
+    if (!(await confirmarNomeBolao(document.getElementById('bolaoIndividualSelecao').value))) return;  // v155
     const concurso = document.getElementById('concursoIndividualSelecao').value;
     const bolao = document.getElementById('bolaoIndividualSelecao').value || 'Bolão Seleção';
     const tipoParticipacao = document.getElementById('tipoCartaoIndividualSelecao').value;
