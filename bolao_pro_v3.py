@@ -3259,7 +3259,7 @@ def _fila_listar():
             return docs
 
 
-VERSAO_DESKTOP = "v9.4"
+VERSAO_DESKTOP = "v9.5"
 
 # v9.1: bolão da premiação escolhido no próprio formulário (padrão: nenhum).
 PREM_SEM_BOLAO = "— Nenhum (só a loteria) —"
@@ -3388,7 +3388,15 @@ def _boloes_site_para_local(conn, itens, hoje=None):
             titulo = (it.get("titulo") or "").strip()
             if not doc_id or not titulo:
                 continue
-            if c.execute("SELECT 1 FROM boloes WHERE firebase_doc_id=?", (doc_id,)).fetchone():
+            try:
+                total_cotas = max(0, int(float(it.get("cotasTotais") or 0)))
+            except (TypeError, ValueError):
+                total_cotas = 0
+            ligado = c.execute("SELECT id, num_participantes FROM boloes WHERE firebase_doc_id=?", (doc_id,)).fetchone()
+            if ligado:
+                # v9.5: total de cotas informado no site depois: completa se aqui está 0
+                if total_cotas and not (ligado[1] or 0):
+                    c.execute("UPDATE boloes SET num_participantes=? WHERE id=?", (total_cotas, ligado[0]))
                 continue
             r = c.execute("SELECT id, COALESCE(firebase_doc_id,'') FROM boloes "
                           "WHERE LOWER(TRIM(nome))=LOWER(?) ORDER BY id DESC", (titulo,)).fetchone()
@@ -3403,8 +3411,8 @@ def _boloes_site_para_local(conn, itens, hoje=None):
                 cota = 0.0
             c.execute("INSERT INTO boloes (nome,loteria,data_inicio,num_participantes,valor_total,"
                       "valor_parcela,descricao,status,adm_nome,adm_paga,firebase_doc_id) "
-                      "VALUES (?,?,?,0,0,?,?,'INATIVO','',0,?)",
-                      (titulo, loteria, hoje.strftime("%d/%m/%Y"), cota,
+                      "VALUES (?,?,?,?,0,?,?,'INATIVO','',0,?)",
+                      (titulo, loteria, hoje.strftime("%d/%m/%Y"), total_cotas, cota,
                        "Criado no admin do site", doc_id))
             criados.append(titulo)
     return criados
@@ -3415,7 +3423,7 @@ def _listar_boloes_criados_no_site():
     necessários, paginado). Levanta exceção em erro de rede/login."""
     import urllib.request, urllib.parse, json
     itens, token = [], None
-    campos = ["titulo", "loteria", "valorPorCota", "criadoNoSite"]
+    campos = ["titulo", "loteria", "valorPorCota", "criadoNoSite", "cotasTotais"]
     while True:
         q = [("pageSize", "300")] + [("mask.fieldPaths", f) for f in campos]
         if token:
@@ -3434,6 +3442,9 @@ def _listar_boloes_criados_no_site():
                 "titulo": f.get("titulo", {}).get("stringValue", ""),
                 "loteria": f.get("loteria", {}).get("stringValue", "mega"),
                 "valorPorCota": v.get("doubleValue", v.get("integerValue", 0)),
+                # v9.5: total de cotas informado na janela do site
+                "cotasTotais": f.get("cotasTotais", {}).get("integerValue",
+                                f.get("cotasTotais", {}).get("doubleValue", 0)),
             })
         token = dados.get("nextPageToken")
         if not token:

@@ -63,3 +63,14 @@ test('idBolaoSite segue o slug do desktop', () => {
   assert.equal(admin.idBolaoSite('  Lotofácil – 24 Concursos! '), 'bolao_lotofacil_24_concursos');
   assert.equal(admin.idBolaoSite('+++'), 'bolao_novo');
 });
+
+test('cotasDoCampo (v156): total de cotas do bolão novo', () => {
+  assert.equal(admin.cotasDoCampo('9'), 9);
+  assert.equal(admin.cotasDoCampo(' 20 '), 20);
+  assert.equal(admin.cotasDoCampo(''), null);
+  assert.equal(admin.cotasDoCampo('0'), null);
+  assert.equal(admin.cotasDoCampo('-3'), null);
+  assert.equal(admin.cotasDoCampo('2,5'), null);
+  assert.equal(admin.cotasDoCampo('abc'), null);
+  assert.equal(admin.cotasDoCampo(undefined), null);
+});

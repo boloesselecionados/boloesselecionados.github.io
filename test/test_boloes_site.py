@@ -37,3 +37,26 @@ def test_idempotente_e_liga_por_nome():
     novo = [{"doc_id": "bolao_x", "titulo": "X", "loteria": "mega"}]
     assert m._boloes_site_para_local(c, novo) == ["X"]
     assert m._boloes_site_para_local(c, novo) == []
+
+
+def test_total_de_cotas_vem_do_site():
+    c = _db()
+    m._boloes_site_para_local(c, [{"doc_id": "bolao_time_design", "titulo": "Time Design", "loteria": "mega",
+                                   "valorPorCota": 20, "cotasTotais": "9"}], hoje=date(2026, 12, 26))
+    assert c.execute("SELECT num_participantes, valor_parcela FROM boloes WHERE nome='Time Design'").fetchone() == (9, 20.0)
+
+
+def test_total_de_cotas_completa_bolao_ja_ligado_sem_total():
+    c = _db()
+    item = {"doc_id": "bolao_mega_virada", "titulo": "Mega Virada", "loteria": "mega", "cotasTotais": 12}
+    m._boloes_site_para_local(c, [item])
+    assert c.execute("SELECT num_participantes FROM boloes WHERE nome='Mega Virada'").fetchone()[0] == 12
+    # já tem total aqui: o site não sobrescreve
+    m._boloes_site_para_local(c, [{**item, "cotasTotais": 30}])
+    assert c.execute("SELECT num_participantes FROM boloes WHERE nome='Mega Virada'").fetchone()[0] == 12
+
+
+def test_sem_total_de_cotas_continua_zero():
+    c = _db()
+    m._boloes_site_para_local(c, [{"doc_id": "bolao_y", "titulo": "Y", "loteria": "mega"}])
+    assert c.execute("SELECT num_participantes FROM boloes WHERE nome='Y'").fetchone()[0] == 0

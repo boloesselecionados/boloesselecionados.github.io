@@ -3140,20 +3140,36 @@ function idBolaoSite(titulo) {
     const s = semAcento(String(titulo || '')).replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase();
     return 'bolao_' + (s || 'novo');
 }
-async function criarBolaoNoSite(nome, loteria, valorCota) {
+// Puro (testável), v156: total de cotas digitado na janela; inteiro > 0 ou null.
+function cotasDoCampo(v) {
+    const n = Number(String(v ?? '').trim().replace(',', '.'));
+    return Number.isInteger(n) && n > 0 && n <= 10000 ? n : null;
+}
+async function criarBolaoNoSite(nome, loteria, valorCota, totalCotas) {
     const titulo = String(nome || '').trim();
+    const cotas = cotasDoCampo(totalCotas);
     const base = idBolaoSite(titulo);
     let id = base;
     for (let n = 2; n < 20; n++) {
         const doc = await db.collection('participantes').doc(id).get();
         if (!doc.exists) break;
-        if (String(doc.data().titulo || '').trim() === titulo) return { id, jaExistia: true };
+        if (String(doc.data().titulo || '').trim() === titulo) {
+            // já existia sem total de cotas: grava o total informado agora
+            if (cotas && !(doc.data().cotasTotais > 0)) {
+                await db.collection('participantes').doc(id).update({ cotasTotais: cotas, cotasOcupadas: doc.data().cotasOcupadas || 0 });
+                const local = boloes.find(b => b.id === id);
+                if (local) { local.cotasTotais = cotas; local.cotasOcupadas = local.cotasOcupadas || 0; }
+            }
+            return { id, jaExistia: true };
+        }
         id = `${base}_${n}`;
     }
     const dados = {
         titulo, loteria: loteria || 'mega', valorPorCota: Math.round((Number(valorCota) || 0) * 100) / 100,
         dataLimite: '', admin: true, participantes: [], criadoNoSite: true, criadoEm: new Date().toISOString()
     };
+    // v156: total de cotas do bolão (o link mostra "X de Y cotas ocupadas")
+    if (cotas) { dados.cotasTotais = cotas; dados.cotasOcupadas = 0; }
     await db.collection('participantes').doc(id).set(dados);
     if (!boloes.some(b => b.id === id)) boloes.push({ id, ...dados });
     atualizarListaBoloesCadastro();
@@ -3168,8 +3184,17 @@ function _janelaNomeBolao(n, r, loteria) {
             <div style="font-weight:700;font-size:17px;margin-bottom:6px">Bolão novo: “${escapeHtml(n)}”</div>
             <div style="color:#475569;margin-bottom:14px">Ainda não existe. Crie agora e os cartões já aparecem no link do bolão; o computador recebe o bolão sozinho ao abrir.</div>
             ${r.status === 'parecido' ? `<button type="button" data-acao="sugestao" style="width:100%;padding:12px;border-radius:12px;border:1px solid #f59e0b;background:#fffbeb;color:#92400e;font-weight:600;margin-bottom:10px">Era “${escapeHtml(r.sugestao)}”? Usar este</button>` : ''}
-            <label style="display:block;font-size:13px;color:#475569;margin-bottom:4px">Valor da cota (opcional) · ${escapeHtml(nomeLot)}</label>
-            <input type="number" inputmode="decimal" min="0" step="0.01" id="valorCotaNovoBolao" placeholder="pode deixar em branco" style="box-sizing:border-box;width:100%;padding:10px;font-size:16px;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:12px">
+            <div style="display:flex;gap:10px;margin-bottom:12px">
+                <div style="flex:1;min-width:0">
+                    <label for="totalCotasNovoBolao" style="display:block;font-size:13px;color:#475569;margin-bottom:4px">Quantas cotas</label>
+                    <input type="number" inputmode="numeric" min="1" step="1" id="totalCotasNovoBolao" placeholder="ex.: 9" style="box-sizing:border-box;width:100%;padding:10px;font-size:16px;border:1px solid #cbd5e1;border-radius:10px">
+                </div>
+                <div style="flex:1;min-width:0">
+                    <label for="valorCotaNovoBolao" style="display:block;font-size:13px;color:#475569;margin-bottom:4px">Valor da cota (R$)</label>
+                    <input type="number" inputmode="decimal" min="0" step="0.01" id="valorCotaNovoBolao" placeholder="ex.: 20" style="box-sizing:border-box;width:100%;padding:10px;font-size:16px;border:1px solid #cbd5e1;border-radius:10px">
+                </div>
+            </div>
+            <div style="font-size:12px;color:#64748b;margin:-6px 0 12px">${escapeHtml(nomeLot)} · os dois campos são opcionais; dá para completar depois no computador.</div>
             <button type="button" data-acao="criar" style="width:100%;padding:14px;border-radius:12px;border:0;background:#16a34a;color:#fff;font-weight:700;font-size:16px">➕ Criar bolão e cadastrar</button>
             <div style="display:flex;gap:8px;margin-top:10px">
                 <button type="button" data-acao="semcriar" style="flex:1;padding:10px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:13px">Gravar sem criar</button>
@@ -3186,7 +3211,13 @@ function _janelaNomeBolao(n, r, loteria) {
             if (acao === 'sugestao') return fim(r.sugestao);
             b.disabled = true; b.textContent = 'Criando…';
             try {
-                const res = await criarBolaoNoSite(n, loteria, document.getElementById('valorCotaNovoBolao').value);
+                const totalCotas = document.getElementById('totalCotasNovoBolao').value;
+                if (String(totalCotas).trim() && !cotasDoCampo(totalCotas)) {
+                    b.disabled = false; b.textContent = '➕ Criar bolão e cadastrar';
+                    showToast('⚠️ Em "Quantas cotas", use um número inteiro, como 9.', 'warning');
+                    return;
+                }
+                const res = await criarBolaoNoSite(n, loteria, document.getElementById('valorCotaNovoBolao').value, totalCotas);
                 showToast(res.jaExistia ? `✅ Bolão “${n}” já existia no site` : `✅ Bolão “${n}” criado — o link já funciona`, 'success');
                 fim(n);
             } catch (err) {
