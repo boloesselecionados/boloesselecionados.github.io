@@ -3106,8 +3106,69 @@ async function despublicarResultado(loteria, concurso, btn) {
 // Um cartão só aparece no link de um bolão quando c.bolao é IGUAL ao título
 // do bolão de participantes. Digitado à mão, um erro ("Mega da Virada Cotas"
 // em vez de "Mega da Virada 2026 Cotas") deixava os cartões órfãos sem aviso.
+// v157: os cartões de um bolão podem ter nome diferente do título dele
+// (ex.: cartões "Mega da Virada 2026 Cotas" do bolão "Mega da Virada 2026").
+// O bolão guarda esses nomes em `nomesCartoes`, sem renomear cartão nenhum
+// (os links já enviados usam o nome do cartão). O desktop publica com
+// PATCH só nos campos dele, então esse campo não se perde.
+// Puro (testável): título + nomes ligados, sem repetir.
+function nomesCartoesDoBolao(b) {
+    if (!b) return [];
+    const lista = [b.titulo, ...(Array.isArray(b.nomesCartoes) ? b.nomesCartoes : [])]
+        .map(t => String(t || '').trim()).filter(Boolean);
+    return [...new Set(lista)];
+}
 function titulosBoloes() {
-    return (typeof boloes !== 'undefined' && Array.isArray(boloes) ? boloes : []).map(b => String(b.titulo || '').trim()).filter(Boolean);
+    return (typeof boloes !== 'undefined' && Array.isArray(boloes) ? boloes : []).flatMap(nomesCartoesDoBolao);
+}
+// Puro (testável): bolões em ordem de parecença com o nome dos cartões
+// (mesma loteria primeiro); o primeiro é a sugestão.
+function sugerirBoloesParaNome(nome, lista, loteria) {
+    const nn = _normNomeBolao(nome);
+    return (lista || []).filter(b => b && b.titulo)
+        .map(b => ({ b, nota: _similaridadeNomes(nn, _normNomeBolao(b.titulo)) + (loteria && b.loteria === loteria ? 0.05 : 0) }))
+        .sort((x, y) => y.nota - x.nota || String(x.b.titulo).localeCompare(String(y.b.titulo), 'pt-BR'))
+        .map(x => x.b);
+}
+async function ligarNomeAoBolao(nome, bolao) {
+    await db.collection('participantes').doc(bolao.id).update({
+        nomesCartoes: firebase.firestore.FieldValue.arrayUnion(nome)
+    });
+    const nomes = new Set(Array.isArray(bolao.nomesCartoes) ? bolao.nomesCartoes : []);
+    nomes.add(nome);
+    bolao.nomesCartoes = [...nomes];
+    atualizarListaBoloesCadastro();
+}
+function _janelaLigarNome(nome, qtd) {
+    const opcoes = sugerirBoloesParaNome(nome, boloes, loteriaAdmin);
+    if (!opcoes.length) { showToast('⚠️ Nenhum bolão de participantes carregado.', 'warning'); return; }
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px';
+    ov.innerHTML = `<div style="background:#fff;border-radius:18px;max-width:440px;width:100%;max-height:85vh;overflow:auto;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3);font-size:15px;color:#0f172a">
+        <div style="font-weight:700;font-size:17px;margin-bottom:6px">De qual bolão são os cartões “${escapeHtml(nome)}”?</div>
+        <div style="color:#475569;margin-bottom:12px">${qtd} ${qtd === 1 ? 'cartão' : 'cartões'}. Nenhum cartão é renomeado: o bolão escolhido passa a reconhecer esse nome, e os links já enviados continuam valendo.</div>
+        ${opcoes.map((b, i) => `<button type="button" data-ligar="${escapeHtml(b.id)}" style="display:block;width:100%;text-align:left;padding:12px 14px;margin-bottom:8px;border-radius:12px;border:1px solid ${i === 0 ? '#16a34a' : '#cbd5e1'};background:${i === 0 ? '#f0fdf4' : '#fff'};font-size:15px;color:#0f172a">${escapeHtml(b.titulo)}${i === 0 ? ' <span style="font-size:12px;color:#15803d;font-weight:700">· sugerido</span>' : ''}<span style="display:block;font-size:12px;color:#64748b">${escapeHtml(NOME_LOTERIA_CURTO[b.loteria] || b.loteria || '')}${b.cotasTotais > 0 ? ` · ${b.cotasTotais} cotas` : ''}</span></button>`).join('')}
+        <button type="button" data-ligar="" style="width:100%;padding:10px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:14px;margin-top:4px">Cancelar</button>
+    </div>`;
+    document.body.appendChild(ov);
+    ov.addEventListener('click', async e => {
+        const btn = e.target.closest('[data-ligar]');
+        if (!btn) { if (e.target === ov) ov.remove(); return; }
+        const id = btn.dataset.ligar;
+        if (!id) return ov.remove();
+        const bolao = boloes.find(x => x.id === id);
+        btn.disabled = true;
+        try {
+            await ligarNomeAoBolao(nome, bolao);
+            ov.remove();
+            showToast(`✅ “${nome}” agora faz parte do bolão “${bolao.titulo}”`, 'success');
+            renderAvisoOrfaos();
+        } catch (err) {
+            console.error('Erro ao ligar nome ao bolão:', err);
+            btn.disabled = false;
+            showToast('❌ Não gravou. Confira a internet e tente de novo.', 'error');
+        }
+    });
 }
 function _normNomeBolao(s) { return semAcento(String(s || '')).toLowerCase().replace(/[^a-z0-9]+/g, ''); }
 function _similaridadeNomes(a, b) {
@@ -3319,6 +3380,7 @@ function renderAvisoOrfaos() {
     if (!orf.length) { box.className = ''; box.innerHTML = ''; return; }
     box.className = 'aviso-orfaos';
     box.innerHTML = orf.map(o => `<div class="orfao-linha"><span>⚠ <b>${o.qtd} ${o.qtd === 1 ? 'cartão' : 'cartões'}</b> em “${escapeHtml(o.nome)}”, que não é o nome de nenhum bolão — não ${o.qtd === 1 ? 'aparece' : 'aparecem'} no link de bolão nenhum.</span>
+        <button type="button" class="insc-link" data-orfao-ligar="${escapeHtml(o.nome)}" data-qtd="${o.qtd}" style="font-weight:700">É do bolão…</button>
         <button type="button" class="insc-link" data-orfao-ver="${escapeHtml(o.nome)}">Ver</button>
         <button type="button" class="insc-link" data-orfao-corrigir="${escapeHtml(o.nome)}">Corrigir</button>
         <button type="button" class="insc-link" data-orfao-ignorar="${escapeHtml(o.nome)}">Ignorar</button></div>`).join('');
@@ -3327,6 +3389,7 @@ function renderAvisoOrfaos() {
         box.addEventListener('click', e => {
             const b = e.target.closest('button');
             if (!b) return;
+            if (b.dataset.orfaoLigar) return _janelaLigarNome(b.dataset.orfaoLigar, Number(b.dataset.qtd) || 0);
             const nome = b.dataset.orfaoVer || b.dataset.orfaoCorrigir || b.dataset.orfaoIgnorar;
             if (b.dataset.orfaoIgnorar) {
                 const lista = _orfaosIgnorados(); lista.push(nome);
@@ -9451,7 +9514,8 @@ function _detRenderizar() {
     const loteria = ROTULO_LOTERIA[b.loteria] || b.loteria || '—';
     const pctPago = r.esperado > 0 ? Math.min(100, Math.round(r.pago / r.esperado * 100)) : 0;
     const livres = b.cotasTotais > 0 ? Math.max(0, b.cotasTotais - (b.cotasOcupadas || 0)) : null;
-    const cartoesBolao = cartoes.filter(c => (c.bolao || '') === b.titulo);
+    const _nomesB = new Set(nomesCartoesDoBolao(b));  // v157
+    const cartoesBolao = cartoes.filter(c => _nomesB.has(String(c.bolao || '').trim()));
     const concursos = [...new Set(cartoesBolao.map(c => c.concurso).filter(Boolean))].sort((x, y) => y - x);
     const pendSite = _inscPendentes.filter(x => x.bolaoDocId === b.id && x.status !== 'recusado');
     const pendInsc = pendSite.filter(x => x.tipo === 'inscricao');
@@ -9642,7 +9706,8 @@ function _inscAplicarPreSelecao() {
 // índice público (montarIndiceCartoes) usa nas opções do site.
 function linkCartoesDoBolao(b) {
     if (!b || !b.titulo) return null;
-    let doBolao = cartoes.filter(c => (c.bolao || '') === b.titulo && c.concurso && c.tipo);
+    const nomes = new Set(nomesCartoesDoBolao(b));  // v157
+    let doBolao = cartoes.filter(c => nomes.has(String(c.bolao || '').trim()) && c.concurso && c.tipo);
     if (b.loteria) {
         const mesmaLoteria = doBolao.filter(c => c.tipo === b.loteria);
         if (mesmaLoteria.length) doBolao = mesmaLoteria;

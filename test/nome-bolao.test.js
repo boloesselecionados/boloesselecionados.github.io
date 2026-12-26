@@ -74,3 +74,31 @@ test('cotasDoCampo (v156): total de cotas do bolão novo', () => {
   assert.equal(admin.cotasDoCampo('abc'), null);
   assert.equal(admin.cotasDoCampo(undefined), null);
 });
+
+test('nomesCartoesDoBolao (v157): título + nomes ligados, sem repetir', () => {
+  assert.deepEqual([...admin.nomesCartoesDoBolao({ titulo: 'Mega da Virada 2026', nomesCartoes: ['Mega da Virada 2026 Cotas', ' Bolão 10,00 ', 'Mega da Virada 2026'] })],
+    ['Mega da Virada 2026', 'Mega da Virada 2026 Cotas', 'Bolão 10,00']);
+  assert.deepEqual([...admin.nomesCartoesDoBolao({ titulo: 'X' })], ['X']);
+  assert.deepEqual([...admin.nomesCartoesDoBolao(null)], []);
+});
+
+test('cartões com nome ligado deixam de ser órfãos (v157)', () => {
+  const agora = Date.parse('2026-12-26T12:00:00Z');
+  const cartoes = [
+    { tipo: 'mega', bolao: 'Mega da Virada 2026 Cotas', dataCadastro: '2026-12-20T10:00:00Z' },
+    { tipo: 'mega', bolao: 'Bolão 10,00', dataCadastro: '2026-12-20T10:00:00Z' },
+  ];
+  const titulos = admin.nomesCartoesDoBolao({ titulo: 'Mega da Virada 2026', nomesCartoes: ['Mega da Virada 2026 Cotas'] });
+  const orf = admin.cartoesOrfaos(cartoes, [...titulos], 'mega', agora);
+  assert.deepEqual(Array.from(orf, o => o.nome), ['Bolão 10,00']);
+});
+
+test('sugerirBoloesParaNome (v157): o mais parecido vem primeiro', () => {
+  const lista = [
+    { id: 'a', titulo: 'Mega da Virada Amigos 2026', loteria: 'mega' },
+    { id: 'b', titulo: 'Mega da Virada 2026', loteria: 'mega' },
+    { id: 'c', titulo: 'Time Design', loteria: 'mega' },
+  ];
+  assert.equal(admin.sugerirBoloesParaNome('Mega da Virada 2026 Cotas', lista, 'mega')[0].id, 'b');
+  assert.equal(admin.sugerirBoloesParaNome('Mega da Virada 2026 Amigos', lista, 'mega')[0].id, 'a');
+});
