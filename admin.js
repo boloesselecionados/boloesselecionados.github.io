@@ -2701,6 +2701,7 @@ async function carregarDadosAdmin() {
             console.log(`✅ ${boloes.length} bolões carregados`);
             atualizarResumoBoloesAtivos();
             atualizarListaBoloesCadastro();  // v146
+            carregarNomesCertos();  // v158
         } catch (e) {
             console.log('⚠️ Nenhum bolão encontrado:', e);
             _bootFalhou('carregarDadosAdmin');
@@ -3142,12 +3143,17 @@ async function ligarNomeAoBolao(nome, bolao) {
 function _janelaLigarNome(nome, qtd) {
     const opcoes = sugerirBoloesParaNome(nome, boloes, loteriaAdmin);
     if (!opcoes.length) { showToast('⚠️ Nenhum bolão de participantes carregado.', 'warning'); return; }
+    // v158: se o mais parecido já tem cartões com o próprio nome, os dois
+    // podem ser grupos diferentes (ex.: "Mega da Virada 2026" e "... Cotas"):
+    // não sugere nada, a pessoa escolhe.
+    const _temGrupo = t => cartoes.some(c => String(c.bolao || '').trim() === String(t || '').trim());
+    const sugere = !_temGrupo(opcoes[0].titulo);
     const ov = document.createElement('div');
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px';
     ov.innerHTML = `<div style="background:#fff;border-radius:18px;max-width:440px;width:100%;max-height:85vh;overflow:auto;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3);font-size:15px;color:#0f172a">
         <div style="font-weight:700;font-size:17px;margin-bottom:6px">De qual bolão são os cartões “${escapeHtml(nome)}”?</div>
-        <div style="color:#475569;margin-bottom:12px">${qtd} ${qtd === 1 ? 'cartão' : 'cartões'}. Nenhum cartão é renomeado: o bolão escolhido passa a reconhecer esse nome, e os links já enviados continuam valendo.</div>
-        ${opcoes.map((b, i) => `<button type="button" data-ligar="${escapeHtml(b.id)}" style="display:block;width:100%;text-align:left;padding:12px 14px;margin-bottom:8px;border-radius:12px;border:1px solid ${i === 0 ? '#16a34a' : '#cbd5e1'};background:${i === 0 ? '#f0fdf4' : '#fff'};font-size:15px;color:#0f172a">${escapeHtml(b.titulo)}${i === 0 ? ' <span style="font-size:12px;color:#15803d;font-weight:700">· sugerido</span>' : ''}<span style="display:block;font-size:12px;color:#64748b">${escapeHtml(NOME_LOTERIA_CURTO[b.loteria] || b.loteria || '')}${b.cotasTotais > 0 ? ` · ${b.cotasTotais} cotas` : ''}</span></button>`).join('')}
+        <div style="color:#475569;margin-bottom:12px">${qtd} ${qtd === 1 ? 'cartão' : 'cartões'}. Escolha só se esses cartões pertencem mesmo ao bolão; se forem um grupo próprio, cancele e toque em “Está certo”. Nenhum cartão é renomeado: o bolão escolhido passa a reconhecer esse nome, e os links já enviados continuam valendo.</div>
+        ${opcoes.map((b, i) => `<button type="button" data-ligar="${escapeHtml(b.id)}" style="display:block;width:100%;text-align:left;padding:12px 14px;margin-bottom:8px;border-radius:12px;border:1px solid ${i === 0 && sugere ? '#16a34a' : '#cbd5e1'};background:${i === 0 && sugere ? '#f0fdf4' : '#fff'};font-size:15px;color:#0f172a">${escapeHtml(b.titulo)}${i === 0 && sugere ? ' <span style="font-size:12px;color:#15803d;font-weight:700">· sugerido</span>' : ''}<span style="display:block;font-size:12px;color:#64748b">${escapeHtml(NOME_LOTERIA_CURTO[b.loteria] || b.loteria || '')}${b.cotasTotais > 0 ? ` · ${b.cotasTotais} cotas` : ''}</span></button>`).join('')}
         <button type="button" data-ligar="" style="width:100%;padding:10px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:14px;margin-top:4px">Cancelar</button>
     </div>`;
     document.body.appendChild(ov);
@@ -3372,7 +3378,27 @@ function cartoesOrfaos(lista, titulos, loteria, agoraMs, dias = 45, ignorados = 
     }
     return [...cont.entries()].map(([nome, qtd]) => ({ nome, qtd })).sort((a, b) => b.qtd - a.qtd || a.nome.localeCompare(b.nome, 'pt-BR'));
 }
-function _orfaosIgnorados() { try { return JSON.parse(localStorage.getItem('adminOrfaosIgnorados') || '[]'); } catch (e) { return []; } }
+// v158: "Está certo" (grupo próprio de cartões, sem página de bolão) fica
+// gravado no banco (config_geral/cartoes_grupos), valendo em todo aparelho;
+// o que foi ignorado antes só neste aparelho continua valendo também.
+let _nomesCertos = [];
+function _orfaosIgnorados() {
+    let local = [];
+    try { local = JSON.parse(localStorage.getItem('adminOrfaosIgnorados') || '[]'); } catch (e) { local = []; }
+    return [...new Set([...local, ..._nomesCertos])];
+}
+async function carregarNomesCertos() {
+    try {
+        const doc = await db.collection('config_geral').doc('cartoes_grupos').get();
+        _nomesCertos = doc.exists && Array.isArray(doc.data().nomesCertos) ? doc.data().nomesCertos : [];
+        renderAvisoOrfaos();
+    } catch (e) { console.warn('cartoes_grupos não carregou:', e); }
+}
+async function marcarNomeCerto(nome) {
+    await db.collection('config_geral').doc('cartoes_grupos').set(
+        { nomesCertos: firebase.firestore.FieldValue.arrayUnion(nome) }, { merge: true });
+    if (!_nomesCertos.includes(nome)) _nomesCertos.push(nome);
+}
 function renderAvisoOrfaos() {
     const box = document.getElementById('avisoOrfaos');
     if (!box) return;
@@ -3383,7 +3409,8 @@ function renderAvisoOrfaos() {
         <button type="button" class="insc-link" data-orfao-ligar="${escapeHtml(o.nome)}" data-qtd="${o.qtd}" style="font-weight:700">É do bolão…</button>
         <button type="button" class="insc-link" data-orfao-ver="${escapeHtml(o.nome)}">Ver</button>
         <button type="button" class="insc-link" data-orfao-corrigir="${escapeHtml(o.nome)}">Corrigir</button>
-        <button type="button" class="insc-link" data-orfao-ignorar="${escapeHtml(o.nome)}">Ignorar</button></div>`).join('');
+        <button type="button" class="insc-link" data-orfao-ignorar="${escapeHtml(o.nome)}">Está certo</button></div>`).join('')
+        + `<div style="font-size:13px;color:#9a3412;margin-top:6px">Se o nome é de um grupo próprio de cartões (como no site), toque em <b>Está certo</b> e o aviso some em todos os aparelhos.</div>`;
     if (!box.dataset.ligado) {
         box.dataset.ligado = '1';
         box.addEventListener('click', e => {
@@ -3392,9 +3419,14 @@ function renderAvisoOrfaos() {
             if (b.dataset.orfaoLigar) return _janelaLigarNome(b.dataset.orfaoLigar, Number(b.dataset.qtd) || 0);
             const nome = b.dataset.orfaoVer || b.dataset.orfaoCorrigir || b.dataset.orfaoIgnorar;
             if (b.dataset.orfaoIgnorar) {
-                const lista = _orfaosIgnorados(); lista.push(nome);
-                try { localStorage.setItem('adminOrfaosIgnorados', JSON.stringify(lista)); } catch (er) { /* modo privado */ }
-                renderAvisoOrfaos();
+                b.disabled = true;
+                marcarNomeCerto(nome)
+                    .then(() => { renderAvisoOrfaos(); showToast(`✅ “${nome}” marcado como grupo certo`, 'success'); })
+                    .catch(er => {
+                        console.error('Erro ao marcar nome certo:', er);
+                        b.disabled = false;
+                        showToast('❌ Não gravou. Confira a internet e tente de novo.', 'error');
+                    });
                 return;
             }
             const fc = document.getElementById('filtroConcursoLista'); if (fc) fc.value = 'todos';
