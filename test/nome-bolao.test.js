@@ -102,3 +102,16 @@ test('sugerirBoloesParaNome (v157): o mais parecido vem primeiro', () => {
   assert.equal(admin.sugerirBoloesParaNome('Mega da Virada 2026 Cotas', lista, 'mega')[0].id, 'b');
   assert.equal(admin.sugerirBoloesParaNome('Mega da Virada 2026 Amigos', lista, 'mega')[0].id, 'a');
 });
+
+test('dadosExtrasBolaoNovo (v159): grava tudo no formato do desktop', () => {
+  const d = admin.dadosExtrasBolaoNovo({ totalCotas: '9', valorCota: '20', valorParcela: '', dataInicio: '2026-12-26',
+    descricao: ' Time ', admParticipa: 'paga', admCotas: '2', admPagou: 'tudo' });
+  assert.equal(d.cotasTotais, 9); assert.equal(d.cotasOcupadas, 0);
+  assert.equal(d.valorParcela, 20); assert.equal(d.parcelasTotal, 1);
+  assert.equal(d.dataInicio, '2026-12-26'); assert.equal(d.descricao, 'Time');
+  assert.equal(d.admParticipa, 'paga'); assert.equal(d.admCotas, 2); assert.equal(d.admPagou, 'tudo');
+  const p = admin.dadosExtrasBolaoNovo({ valorCota: '100', valorParcela: '25', dataInicio: '2026-12-26', admParticipa: 'isento' });
+  assert.equal(p.parcelasTotal, 4); assert.equal(p.admCotas, undefined); assert.equal(p.cotasTotais, undefined);
+  assert.equal(admin.dadosExtrasBolaoNovo({ admParticipa: 'xx' }).admParticipa, 'nao');
+  assert.equal(admin.dadosExtrasBolaoNovo({ dataInicio: '26/12/2026' }).dataInicio, undefined);
+});

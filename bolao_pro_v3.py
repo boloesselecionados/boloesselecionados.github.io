@@ -3259,7 +3259,7 @@ def _fila_listar():
             return docs
 
 
-VERSAO_DESKTOP = "v9.5"
+VERSAO_DESKTOP = "v9.6"
 
 # v9.1: bolão da premiação escolhido no próprio formulário (padrão: nenhum).
 PREM_SEM_BOLAO = "— Nenhum (só a loteria) —"
@@ -3373,12 +3373,58 @@ def _sugestao_adm(db):
     return {"nome": nome, "telefone": tel, "paga": int(b["adm_paga"] or 0)}
 
 
+def _num_site(v, inteiro=False):
+    """Número vindo do Firestore (texto, int ou float); 0 se não der."""
+    try:
+        n = float(str(v).replace(",", ".")) if v not in (None, "") else 0.0
+    except (TypeError, ValueError):
+        return 0
+    n = max(0.0, n)
+    return int(n) if inteiro else round(n, 2)
+
+
+def _adm_do_site(conn, it, total_cotas, vtot, vpar):
+    """v9.5: participação do administrador escolhida na janela do site
+    (admParticipa: nao | isento | paga). Nome e telefone vêm do último
+    bolão com administrador (_sugestao_adm), como na criação aqui."""
+    modo = (it.get("admParticipa") or "nao").strip()
+    if modo not in ("isento", "paga"):
+        return None
+
+    class _Db:
+        def fetchone(self, q, a=()):
+            cur = conn.execute(q, a)
+            r = cur.fetchone()
+            return dict(zip([d[0] for d in cur.description], r)) if r else None
+
+        def fetchall(self, q, a=()):
+            cur = conn.execute(q, a)
+            cols = [d[0] for d in cur.description]
+            return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+    sug = _sugestao_adm(_Db())
+    if not sug["nome"]:
+        return None
+    if modo == "isento" or not sug["telefone"] or vtot <= 0:
+        # pagando sem telefone conhecido: entra como isento e avisa na descrição
+        return {"nome": sug["nome"], "paga": 0, "faltou_pagante": modo == "paga"}
+    cotas = max(1, _num_site(it.get("admCotas") or 1, inteiro=True))
+    if total_cotas:
+        cotas = min(cotas, total_cotas)
+    esperado = round(cotas * vtot, 2)
+    pago = {"parcela": round(cotas * vpar, 2), "tudo": esperado}.get(it.get("admPagou") or "nada", 0)
+    return {"nome": sug["nome"], "paga": 1, "telefone": sug["telefone"], "cotas": cotas,
+            "valor_pago": min(pago, esperado)}
+
+
 def _boloes_site_para_local(conn, itens, hoje=None):
-    """v9.4: bolões criados no admin do site (campo criadoNoSite) entram
-    sozinhos aqui. itens: [{"doc_id","titulo","loteria"(chave web),"valorPorCota"}].
-    Já ligado (mesmo firebase_doc_id): nada. Mesmo nome sem ligação: só liga.
-    Senão: cria o bolão (sem trocar o bolão ativo do topo).
-    Retorna a lista de nomes criados."""
+    """v9.4/v9.5: bolões criados no admin do site (campo criadoNoSite) entram
+    sozinhos aqui, com tudo o que a janela do site pediu: total de cotas,
+    valor por participante, parcela, data de início, descrição e a
+    participação do administrador. Já ligado (mesmo firebase_doc_id):
+    só completa o que aqui ainda está vazio (nunca sobrescreve o que foi
+    digitado aqui). Mesmo nome sem ligação: só liga. Senão: cria o bolão
+    (sem trocar o bolão ativo do topo). Retorna a lista de nomes criados."""
     hoje = hoje or date.today()
     criados = []
     with conn:
@@ -3388,15 +3434,28 @@ def _boloes_site_para_local(conn, itens, hoje=None):
             titulo = (it.get("titulo") or "").strip()
             if not doc_id or not titulo:
                 continue
-            try:
-                total_cotas = max(0, int(float(it.get("cotasTotais") or 0)))
-            except (TypeError, ValueError):
-                total_cotas = 0
-            ligado = c.execute("SELECT id, num_participantes FROM boloes WHERE firebase_doc_id=?", (doc_id,)).fetchone()
+            total_cotas = _num_site(it.get("cotasTotais"), inteiro=True)
+            vtot = _num_site(it.get("valorPorCota"))
+            vpar = _num_site(it.get("valorParcela")) or vtot
+            di_iso = _data_inicio_iso(it.get("dataInicio"))
+            data_inicio = (datetime.strptime(di_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+                           if di_iso else hoje.strftime("%d/%m/%Y"))
+            descricao = (it.get("descricao") or "").strip()
+
+            ligado = c.execute("SELECT id, num_participantes, valor_total, valor_parcela, "
+                               "COALESCE(descricao,'') FROM boloes WHERE firebase_doc_id=?",
+                               (doc_id,)).fetchone()
             if ligado:
-                # v9.5: total de cotas informado no site depois: completa se aqui está 0
-                if total_cotas and not (ligado[1] or 0):
-                    c.execute("UPDATE boloes SET num_participantes=? WHERE id=?", (total_cotas, ligado[0]))
+                bid, np_, vt_, vp_, desc_ = ligado
+                if total_cotas and not (np_ or 0):
+                    c.execute("UPDATE boloes SET num_participantes=? WHERE id=?", (total_cotas, bid))
+                if vtot and not (vt_ or 0):
+                    # v9.4 punha o valor da cota na parcela e deixava o total em 0
+                    c.execute("UPDATE boloes SET valor_total=? WHERE id=?", (vtot, bid))
+                    if not (vp_ or 0) or round(vp_ or 0, 2) == vtot:
+                        c.execute("UPDATE boloes SET valor_parcela=? WHERE id=?", (vpar, bid))
+                if descricao and desc_.strip() in ("", "Criado no admin do site"):
+                    c.execute("UPDATE boloes SET descricao=? WHERE id=?", (descricao, bid))
                 continue
             r = c.execute("SELECT id, COALESCE(firebase_doc_id,'') FROM boloes "
                           "WHERE LOWER(TRIM(nome))=LOWER(?) ORDER BY id DESC", (titulo,)).fetchone()
@@ -3405,17 +3464,45 @@ def _boloes_site_para_local(conn, itens, hoje=None):
                     c.execute("UPDATE boloes SET firebase_doc_id=? WHERE id=?", (doc_id, r[0]))
                 continue
             loteria = LOTERIA_WEB_PARA_DESKTOP.get(it.get("loteria") or "mega", "Mega-Sena")
-            try:
-                cota = round(float(it.get("valorPorCota") or 0), 2)
-            except (TypeError, ValueError):
-                cota = 0.0
+            adm = _adm_do_site(conn, it, total_cotas, vtot, vpar)
+            if adm and adm.get("faltou_pagante"):
+                descricao = (descricao + "\n" if descricao else "") + \
+                    "Administrador marcado como pagante no site: confira em Config. ADM."
             c.execute("INSERT INTO boloes (nome,loteria,data_inicio,num_participantes,valor_total,"
                       "valor_parcela,descricao,status,adm_nome,adm_paga,firebase_doc_id) "
-                      "VALUES (?,?,?,?,0,?,?,'INATIVO','',0,?)",
-                      (titulo, loteria, hoje.strftime("%d/%m/%Y"), total_cotas, cota,
-                       "Criado no admin do site", doc_id))
+                      "VALUES (?,?,?,?,?,?,?,'INATIVO',?,?,?)",
+                      (titulo, loteria, data_inicio, total_cotas, vtot, vpar,
+                       descricao or "Criado no admin do site",
+                       adm["nome"] if adm else "", 1 if adm and adm["paga"] else 0, doc_id))
+            bid = c.lastrowid
+            if adm and adm["paga"]:
+                ps = c.execute("SELECT id,nome,chave_pix FROM pessoas WHERE telefone=?",
+                               (adm["telefone"],)).fetchone()
+                if ps:
+                    pessoa_id, nome, pix = ps[0], ps[1], ps[2] or ""
+                else:
+                    nome, pix = adm["nome"], ""
+                    c.execute("INSERT INTO pessoas (nome,telefone,chave_pix) VALUES (?,?,'')",
+                              (nome, adm["telefone"]))
+                    pessoa_id = c.lastrowid
+                c.execute("INSERT INTO participantes (bolao_id,pessoa_id,nome,telefone,chave_pix,"
+                          "valor_esperado,observacoes,is_adm) VALUES (?,?,?,?,?,?,'',1)",
+                          (bid, pessoa_id, nome, adm["telefone"], pix, round(adm["cotas"] * vtot, 2)))
+                if adm["valor_pago"] > 0:
+                    c.execute("INSERT INTO pagamentos (participante_id,bolao_id,mes_referencia,valor,"
+                              "data_pagamento,depositado,observacoes) VALUES (?,?,?,?,?,0,?)",
+                              (c.lastrowid, bid, hoje.strftime("%m/%Y"), adm["valor_pago"],
+                               hoje.strftime("%d/%m/%Y"), "Pagamento do administrador na criação do bolão"))
             criados.append(titulo)
     return criados
+
+
+def _valor_firestore(v):
+    """Valor simples de um campo do Firestore REST (texto ou número)."""
+    for k in ("stringValue", "integerValue", "doubleValue"):
+        if k in v:
+            return v[k]
+    return None
 
 
 def _listar_boloes_criados_no_site():
@@ -3423,7 +3510,8 @@ def _listar_boloes_criados_no_site():
     necessários, paginado). Levanta exceção em erro de rede/login."""
     import urllib.request, urllib.parse, json
     itens, token = [], None
-    campos = ["titulo", "loteria", "valorPorCota", "criadoNoSite", "cotasTotais"]
+    campos = ["titulo", "loteria", "valorPorCota", "criadoNoSite", "cotasTotais", "valorParcela",
+              "dataInicio", "descricao", "admParticipa", "admCotas", "admPagou"]
     while True:
         q = [("pageSize", "300")] + [("mask.fieldPaths", f) for f in campos]
         if token:
@@ -3442,9 +3530,10 @@ def _listar_boloes_criados_no_site():
                 "titulo": f.get("titulo", {}).get("stringValue", ""),
                 "loteria": f.get("loteria", {}).get("stringValue", "mega"),
                 "valorPorCota": v.get("doubleValue", v.get("integerValue", 0)),
-                # v9.5: total de cotas informado na janela do site
-                "cotasTotais": f.get("cotasTotais", {}).get("integerValue",
-                                f.get("cotasTotais", {}).get("doubleValue", 0)),
+                # v9.5: o resto do que a janela do site pede
+                **{k: _valor_firestore(f.get(k, {})) for k in
+                   ("cotasTotais", "valorParcela", "dataInicio", "descricao",
+                    "admParticipa", "admCotas", "admPagou")},
             })
         token = dados.get("nextPageToken")
         if not token:

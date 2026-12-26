@@ -3212,31 +3212,61 @@ function cotasDoCampo(v) {
     const n = Number(String(v ?? '').trim().replace(',', '.'));
     return Number.isInteger(n) && n > 0 && n <= 10000 ? n : null;
 }
-async function criarBolaoNoSite(nome, loteria, valorCota, totalCotas) {
+// Puro (testável), v159: o que a janela de bolão novo grava no site, no
+// mesmo formato que o desktop publica (valorPorCota = valor total por
+// participante; valorParcela; dataInicio AAAA-MM-DD), mais a participação
+// do administrador, que o desktop lê ao trazer o bolão.
+function dadosExtrasBolaoNovo(f) {
+    const num = v => { const n = Number(String(v ?? '').trim().replace(',', '.')); return n > 0 ? Math.round(n * 100) / 100 : 0; };
+    const out = {};
+    const cotas = cotasDoCampo(f.totalCotas);
+    if (cotas) { out.cotasTotais = cotas; out.cotasOcupadas = 0; }
+    const vtot = num(f.valorCota);
+    const vpar = num(f.valorParcela) || vtot;
+    if (vpar) out.valorParcela = vpar;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(f.dataInicio || ''))) out.dataInicio = f.dataInicio;
+    if (vtot && vpar && out.dataInicio) out.parcelasTotal = Math.max(1, Math.round(vtot / vpar));
+    const desc = String(f.descricao || '').trim();
+    if (desc) out.descricao = desc.slice(0, 500);
+    const modo = ['isento', 'paga', 'nao'].includes(f.admParticipa) ? f.admParticipa : 'nao';
+    out.admParticipa = modo;
+    if (modo === 'paga') {
+        out.admCotas = cotasDoCampo(f.admCotas) || 1;
+        out.admPagou = ['nada', 'parcela', 'tudo'].includes(f.admPagou) ? f.admPagou : 'nada';
+    }
+    return out;
+}
+async function criarBolaoNoSite(nome, loteria, campos) {
     const titulo = String(nome || '').trim();
-    const cotas = cotasDoCampo(totalCotas);
+    const f = campos || {};
+    const extras = dadosExtrasBolaoNovo(f);
+
+    const valorCota = f.valorCota;
     const base = idBolaoSite(titulo);
     let id = base;
     for (let n = 2; n < 20; n++) {
         const doc = await db.collection('participantes').doc(id).get();
         if (!doc.exists) break;
         if (String(doc.data().titulo || '').trim() === titulo) {
-            // já existia sem total de cotas: grava o total informado agora
-            if (cotas && !(doc.data().cotasTotais > 0)) {
-                await db.collection('participantes').doc(id).update({ cotasTotais: cotas, cotasOcupadas: doc.data().cotasOcupadas || 0 });
+            // já existia: completa só o que estiver faltando lá
+            const atual = doc.data(), falta = {};
+            Object.entries(extras).forEach(([k, v]) => { if (atual[k] === undefined || atual[k] === '' || (k === 'cotasTotais' && !(atual[k] > 0))) falta[k] = v; });
+            if (falta.cotasTotais) falta.cotasOcupadas = atual.cotasOcupadas || 0;
+            if (Object.keys(falta).length) {
+                await db.collection('participantes').doc(id).update(falta);
                 const local = boloes.find(b => b.id === id);
-                if (local) { local.cotasTotais = cotas; local.cotasOcupadas = local.cotasOcupadas || 0; }
+                if (local) Object.assign(local, falta);
             }
             return { id, jaExistia: true };
         }
         id = `${base}_${n}`;
     }
     const dados = {
-        titulo, loteria: loteria || 'mega', valorPorCota: Math.round((Number(valorCota) || 0) * 100) / 100,
+        titulo, loteria: loteria || 'mega', valorPorCota: Math.round((Number(String(valorCota ?? '').replace(',', '.')) || 0) * 100) / 100,
         dataLimite: '', admin: true, participantes: [], criadoNoSite: true, criadoEm: new Date().toISOString()
     };
-    // v156: total de cotas do bolão (o link mostra "X de Y cotas ocupadas")
-    if (cotas) { dados.cotasTotais = cotas; dados.cotasOcupadas = 0; }
+    // v156/v159: cotas, parcela, início, descrição e participação do ADM
+    Object.assign(dados, extras);
     await db.collection('participantes').doc(id).set(dados);
     if (!boloes.some(b => b.id === id)) boloes.push({ id, ...dados });
     atualizarListaBoloesCadastro();
@@ -3247,27 +3277,48 @@ function _janelaNomeBolao(n, r, loteria) {
         const ov = document.createElement('div');
         ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px';
         const nomeLot = NOME_LOTERIA_CURTO[loteria] || loteria;
+        const _rotNB = 'display:block;font-size:13px;color:#475569;margin-bottom:4px';
+        const _campoNB = 'box-sizing:border-box;width:100%;padding:10px;font-size:16px;border:1px solid #cbd5e1;border-radius:10px;background:#fff';
         ov.innerHTML = `<div style="background:#fff;border-radius:18px;max-width:420px;width:100%;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3);font-size:15px;color:#0f172a">
             <div style="font-weight:700;font-size:17px;margin-bottom:6px">Bolão novo: “${escapeHtml(n)}”</div>
             <div style="color:#475569;margin-bottom:14px">Ainda não existe. Crie agora e os cartões já aparecem no link do bolão; o computador recebe o bolão sozinho ao abrir.</div>
             ${r.status === 'parecido' ? `<button type="button" data-acao="sugestao" style="width:100%;padding:12px;border-radius:12px;border:1px solid #f59e0b;background:#fffbeb;color:#92400e;font-weight:600;margin-bottom:10px">Era “${escapeHtml(r.sugestao)}”? Usar este</button>` : ''}
-            <div style="display:flex;gap:10px;margin-bottom:12px">
-                <div style="flex:1;min-width:0">
-                    <label for="totalCotasNovoBolao" style="display:block;font-size:13px;color:#475569;margin-bottom:4px">Quantas cotas</label>
-                    <input type="number" inputmode="numeric" min="1" step="1" id="totalCotasNovoBolao" placeholder="ex.: 9" style="box-sizing:border-box;width:100%;padding:10px;font-size:16px;border:1px solid #cbd5e1;border-radius:10px">
-                </div>
-                <div style="flex:1;min-width:0">
-                    <label for="valorCotaNovoBolao" style="display:block;font-size:13px;color:#475569;margin-bottom:4px">Valor da cota (R$)</label>
-                    <input type="number" inputmode="decimal" min="0" step="0.01" id="valorCotaNovoBolao" placeholder="ex.: 20" style="box-sizing:border-box;width:100%;padding:10px;font-size:16px;border:1px solid #cbd5e1;border-radius:10px">
-                </div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 10px;margin-bottom:10px">
+                <div><label for="totalCotasNovoBolao" style="${_rotNB}">Quantas cotas</label>
+                    <input type="number" inputmode="numeric" min="1" step="1" id="totalCotasNovoBolao" placeholder="ex.: 9" style="${_campoNB}"></div>
+                <div><label for="valorCotaNovoBolao" style="${_rotNB}">Valor por cota (R$)</label>
+                    <input type="number" inputmode="decimal" min="0" step="0.01" id="valorCotaNovoBolao" placeholder="ex.: 20" style="${_campoNB}"></div>
+                <div><label for="valorParcelaNovoBolao" style="${_rotNB}">Valor da parcela (R$)</label>
+                    <input type="number" inputmode="decimal" min="0" step="0.01" id="valorParcelaNovoBolao" placeholder="igual à cota" style="${_campoNB}"></div>
+                <div><label for="inicioNovoBolao" style="${_rotNB}">Início</label>
+                    <input type="date" id="inicioNovoBolao" value="${_hojeISO()}" style="${_campoNB}"></div>
             </div>
-            <div style="font-size:12px;color:#64748b;margin:-6px 0 12px">${escapeHtml(nomeLot)} · os dois campos são opcionais; dá para completar depois no computador.</div>
+            <label style="${_rotNB}">Minha participação</label>
+            <select id="admNovoBolao" style="${_campoNB};margin-bottom:8px">
+                <option value="isento">Participo sem pagar (isento)</option>
+                <option value="paga">Participo pagando</option>
+                <option value="nao">Não participo deste bolão</option>
+            </select>
+            <div id="admPagaNovoBolao" style="display:none;grid-template-columns:1fr 1.4fr;gap:10px;margin-bottom:8px">
+                <div><label for="admCotasNovoBolao" style="${_rotNB}">Minhas cotas</label>
+                    <input type="number" inputmode="numeric" min="1" step="1" id="admCotasNovoBolao" value="1" style="${_campoNB}"></div>
+                <div><label for="admPagouNovoBolao" style="${_rotNB}">Já paguei</label>
+                    <select id="admPagouNovoBolao" style="${_campoNB}"><option value="nada">Ainda não</option><option value="parcela">1 parcela</option><option value="tudo">Tudo</option></select></div>
+            </div>
+            <label for="descNovoBolao" style="${_rotNB}">Descrição (opcional)</label>
+            <input type="text" id="descNovoBolao" maxlength="500" placeholder="ex.: Mega da Virada, 10 jogos de 7 números" style="${_campoNB};margin-bottom:8px">
+            <div style="font-size:12px;color:#64748b;margin:0 0 12px">${escapeHtml(nomeLot)} · tudo isto vai junto para o computador. Seu nome e telefone de administrador vêm do último bolão que você criou lá.</div>
             <button type="button" data-acao="criar" style="width:100%;padding:14px;border-radius:12px;border:0;background:#16a34a;color:#fff;font-weight:700;font-size:16px">➕ Criar bolão e cadastrar</button>
             <div style="display:flex;gap:8px;margin-top:10px">
                 <button type="button" data-acao="semcriar" style="flex:1;padding:10px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:13px">Gravar sem criar</button>
                 <button type="button" data-acao="cancelar" style="flex:1;padding:10px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:13px">Cancelar</button>
             </div></div>`;
         document.body.appendChild(ov);
+        // última escolha de participação fica lembrada neste aparelho
+        const selAdm = ov.querySelector('#admNovoBolao'), boxPaga = ov.querySelector('#admPagaNovoBolao');
+        try { const ult = localStorage.getItem('adminUltimaParticipacao'); if (ult) selAdm.value = ult; } catch (e) { /* modo privado */ }
+        const mostrarPaga = () => { boxPaga.style.display = selAdm.value === 'paga' ? 'grid' : 'none'; };
+        selAdm.addEventListener('change', mostrarPaga); mostrarPaga();
         const fim = v => { ov.remove(); resolve(v); };
         ov.addEventListener('click', async e => {
             const b = e.target.closest('[data-acao]');
@@ -3284,7 +3335,13 @@ function _janelaNomeBolao(n, r, loteria) {
                     showToast('⚠️ Em "Quantas cotas", use um número inteiro, como 9.', 'warning');
                     return;
                 }
-                const res = await criarBolaoNoSite(n, loteria, document.getElementById('valorCotaNovoBolao').value, totalCotas);
+                const valor = id => (document.getElementById(id) || {}).value;
+                try { localStorage.setItem('adminUltimaParticipacao', valor('admNovoBolao')); } catch (e) { /* modo privado */ }
+                const res = await criarBolaoNoSite(n, loteria, {
+                    totalCotas, valorCota: valor('valorCotaNovoBolao'), valorParcela: valor('valorParcelaNovoBolao'),
+                    dataInicio: valor('inicioNovoBolao'), descricao: valor('descNovoBolao'),
+                    admParticipa: valor('admNovoBolao'), admCotas: valor('admCotasNovoBolao'), admPagou: valor('admPagouNovoBolao')
+                });
                 showToast(res.jaExistia ? `✅ Bolão “${n}” já existia no site` : `✅ Bolão “${n}” criado — o link já funciona`, 'success');
                 fim(n);
             } catch (err) {
