@@ -134,6 +134,29 @@ function projProporConcursos(primeiroNumero, inicioISO, fimISO, diasSemana = [1,
     return lista;
 }
 
+// Reacerta as datas dos concursos ainda não sorteados a partir do que a
+// Caixa informa (último concurso e data do próximo). O próximo recebe a
+// data oficial; os seguintes ganham uma data prevista (segunda a sábado),
+// marcada com prevista: true. Concursos já sorteados não mudam aqui: a
+// data deles vem da apuração. Devolve uma lista nova.
+function projAjustarDatas(concursos, ultimoNumero, proximaDataISO) {
+    const prox = projDataISO(proximaDataISO);
+    let t = prox ? Date.parse(prox + 'T12:00:00Z') : NaN;
+    let esperado = Number(ultimoNumero) + 1;
+    return [...(concursos || [])].sort((a, b) => a.numero - b.numero).map(c => {
+        if (c.numero <= Number(ultimoNumero) || !Number.isFinite(t)) return { ...c };
+        // avança o calendário até o número deste concurso
+        while (esperado < c.numero) {
+            do { t += 86400000; } while (new Date(t).getUTCDay() === 0);
+            esperado++;
+        }
+        const data = new Date(t).toISOString().slice(0, 10);
+        const novo = { ...c, data };
+        if (c.numero === Number(ultimoNumero) + 1) delete novo.prevista; else novo.prevista = true;
+        return novo;
+    });
+}
+
 // listaRateioPremio da Caixa -> { 15: {valor, ganhadores}, ..., 11: {...} }.
 // Aceita "15 acertos" na descrição ou o número da faixa (1 = 15 pontos).
 function projRateioDaCaixa(lista) {
@@ -194,7 +217,8 @@ function projApurar(projeto, cartoesPorChave, apuracoes) {
     for (const c of concursos) {
         const ap = (apuracoes || {})[String(c.numero)];
         const cartoes = projCartoesDoConcurso(projeto, cartoesPorChave, c.numero);
-        const base = { numero: c.numero, data: (ap && projDataISO(ap.dataSorteio)) || c.data || '', cartoes: cartoes.length };
+        const base = { numero: c.numero, data: (ap && projDataISO(ap.dataSorteio)) || c.data || '', cartoes: cartoes.length,
+            prevista: !ap && !!c.prevista };
         if (c.cancelado) { linhas.push({ ...base, status: 'cancelado' }); continue; }
         if (!ap || !Array.isArray(ap.numeros) || ap.numeros.length !== PROJ_DEZENAS) {
             linhas.push({ ...base, status: 'aguardando' });
@@ -246,6 +270,7 @@ function projMontarPublico(projeto, cartoesPorChave, apuracoes, agoraMs = Date.n
         proximo: ap.proximo,
         concursos: ap.concursos.map(l => {
             const base = { numero: l.numero, data: l.data, status: l.status };
+            if (l.prevista) base.prevista = true;
             if (l.status !== 'apurado') return base;
             return { ...base, numeros: l.numeros, acertos: l.acertos, faixas: l.faixas, premio: l.premio,
                 acumulado: l.acumulado, semValor: l.semValor };
@@ -309,5 +334,5 @@ function projSlug(nome) {
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = { projLerCartoes, projLerCsvAgentes, projProporConcursos, projRateioDaCaixa,
         projConferirConcurso, projApurar, projMontarPublico, projResumoWhatsApp, projSlug,
-        projMomentoSorteio, projDataISO, projCartaoTexto, projCartaoNumeros, PROJ_FAIXAS };
+        projMomentoSorteio, projDataISO, projCartaoTexto, projAjustarDatas, projDataBR, projCartaoNumeros, PROJ_FAIXAS };
 }

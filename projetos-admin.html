@@ -44,6 +44,11 @@
   #aviso { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; display: none; z-index: 50; max-width: 92vw; }
   .modal { position: fixed; inset: 0; background: rgba(15,23,42,.6); display: none; align-items: center; justify-content: center; padding: 14px; z-index: 40; }
   .modal .card { width: 100%; max-width: 460px; max-height: 92vh; overflow: auto; }
+  #ajustes > summary { cursor: pointer; font-weight: 700; color: var(--cinza); padding: 10px 4px 14px; font-size: 15px; }
+  .num { background: #f8fafc; border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
+  .num .r { font-size: 12px; color: var(--cinza); font-weight: 600; }
+  .num .v { font-size: 22px; font-weight: 800; margin-top: 2px; }
+  .robo-ok { color: var(--verde); } .robo-falha { color: var(--erro); }
   .resumo { white-space: pre-wrap; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; font-size: 14px; }
 </style>
 </head>
@@ -67,6 +72,27 @@
         <button class="btn" id="btnNovo">+ Novo projeto</button>
       </div>
     </div>
+
+    <div class="card" id="cardPainel">
+      <div id="painelVazio" class="dica" style="display:none;font-size:15px">
+        Nenhum projeto ainda. No Agentes Evolutivos, salve o bolão do mês e confirme
+        <strong>Publicar no site</strong>: o projeto aparece aqui sozinho.
+      </div>
+      <div id="painelCheio">
+        <h2 id="pnNome" style="font-size:20px"></h2>
+        <div class="linha" style="margin-top:4px">
+          <button class="btn prim" id="pnCopiarLink">Copiar link do site</button>
+          <a class="btn" id="pnAbrir" target="_blank" rel="noopener">Abrir a página</a>
+        </div>
+        <div id="pnRobo" class="dica" style="font-size:14px"></div>
+        <div class="grade" id="pnNumeros" style="margin-top:10px"></div>
+        <div id="pnUltimo" style="margin-top:12px"></div>
+        <div id="pnOrigem" class="dica"></div>
+      </div>
+    </div>
+
+    <details id="ajustes">
+      <summary>Ajustes manuais (só se precisar corrigir algo)</summary>
 
     <div class="card" id="cardDados">
       <h2>1. Dados do projeto</h2>
@@ -148,6 +174,7 @@
         </table>
       </div>
     </div>
+    </details>
   </div>
 </main>
 

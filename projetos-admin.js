@@ -102,6 +102,7 @@ function preencherTudo() {
     const existe = !!atual.id;
     ['cardConcursos', 'cardCartoes', 'cardApuracao'].forEach(id => { $(id).style.display = existe ? '' : 'none'; });
     if (existe) { renderCartoes(); renderApuracao(); }
+    renderPainel();
 }
 
 function atualizarLink() {
@@ -316,6 +317,49 @@ async function salvarCartoes() {
     } finally { btn.disabled = false; }
 }
 
+// ---------------- painel (o que o administrador vê primeiro) ----------------
+function renderPainel() {
+    const tem = !!(atual && atual.id);
+    $('painelVazio').style.display = !tem && !projetos.length ? '' : 'none';
+    $('painelCheio').style.display = tem ? '' : 'none';
+    $('cardPainel').style.display = tem || !projetos.length ? '' : 'none';
+    if (!tem) return;
+    const d = atual.dados, ap = apuracaoAtual(), link = linkPublico(d.slug);
+    $('pnNome').textContent = d.nome + (d.encerrado ? ' (encerrado)' : '');
+    $('pnAbrir').href = link;
+    const r = d.robo;
+    $('pnRobo').innerHTML = (r && r.ultimaExecucao
+        ? `<span class="${r.ok === false ? 'robo-falha' : 'robo-ok'}">${r.ok === false ? '⚠' : '✓'} Conferência automática em ${dataHora(Date.parse(r.ultimaExecucao))}: ${esc(r.mensagem)}.</span>`
+        : 'A conferência é automática: roda toda noite depois do sorteio, sem precisar abrir nada.')
+        + (d.encerrado ? '' : ' <button class="btn peq" id="pnConferir">Conferir agora</button>');
+    const nums = [
+        ['Concursos apurados', `${ap.apurados} de ${ap.previstos}`],
+        ['Premiação acumulada', projBRL(ap.premioTotal)],
+        ['Cartões premiados', String(ap.premiados)],
+        ['Maior acerto', ap.maior ? `${ap.maior} pontos` : '–']
+    ];
+    $('pnNumeros').innerHTML = nums.map(([a, b]) => `<div class="num"><div class="r">${a}</div><div class="v">${b}</div></div>`).join('');
+    const ult = [...ap.concursos].reverse().find(l => l.status === 'apurado');
+    const prox = ap.concursos.find(l => l.status === 'aguardando');
+    let html = '';
+    if (ult) {
+        const txt = projResumoWhatsApp(d, ap, ult.numero, link);
+        html += `<label style="margin-top:0">Resumo do concurso ${ult.numero}, pronto para o grupo</label>
+            <div class="resumo" id="pnTexto">${esc(txt)}</div>
+            <div class="linha"><button class="btn prim" id="pnCopiarResumo">Copiar resumo</button>
+            <a class="btn" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?text=${encodeURIComponent(txt)}">Abrir no WhatsApp</a></div>`;
+    }
+    if (prox && !d.encerrado) {
+        html += `<div class="dica" style="font-size:14px">Próximo: concurso ${prox.numero}${prox.data ? `, ${prox.prevista ? 'previsto para' : 'em'} ${projDataBR(prox.data)} às 20h` : ''}.</div>`;
+    }
+    $('pnUltimo').innerHTML = html;
+    const f = cartoesPorChave.fixos;
+    const origem = d.origem && d.origem.sistema ? `Cartões vindos do ${esc(d.origem.sistema)}${d.origem.planoNome ? ` (${esc(d.origem.planoNome)})` : ''}. ` : '';
+    $('pnOrigem').innerHTML = origem + (f
+        ? `${f.cartoes.length} cartões publicados${f.publicadoEm ? ` em ${dataHora(Date.parse(f.publicadoEm))}` : ''}; ${f.sorteioEm <= Date.now() ? 'travados' : 'travam'} em ${dataHora(f.sorteioEm)}.`
+        : (d.modo === 'concurso' ? '' : 'Cartões ainda não publicados.'));
+}
+
 // ---------------- 4. apuração ----------------
 function apuracaoAtual() {
     return projApurar(atual.dados, cartoesPorChave, atual.dados.apuracoes || {});
@@ -336,6 +380,7 @@ function renderApuracao() {
             <button class="btn peq" data-digitar="${l.numero}">Digitar</button>`}
             ${l.status === 'apurado' ? `<button class="btn peq" data-resumo="${l.numero}">WhatsApp</button>` : ''}</td></tr>`).join('')
         || '<tr><td colspan="5" class="dica">Cadastre os concursos primeiro.</td></tr>';
+    renderPainel();
 }
 
 async function gravarApuracao(numero, apuracao, dataOficial) {
@@ -458,7 +503,7 @@ async function publicarSite() {
 function ligar() {
     renderDias();
     $('selProjeto').onchange = e => e.target.value && abrirProjeto(e.target.value);
-    $('btnNovo').onclick = novoProjeto;
+    $('btnNovo').onclick = () => { novoProjeto(); $('ajustes').open = true; $('pNome').focus(); };
     $('btnSalvarDados').onclick = salvarDados;
     $('pNome').oninput = () => { if (!atual.id && !$('pSlug').dataset.mexeu) $('pSlug').value = projSlug($('pNome').value); atualizarLink(); };
     $('pSlug').oninput = () => { $('pSlug').dataset.mexeu = '1'; atualizarLink(); };
@@ -500,6 +545,17 @@ function ligar() {
         else if (b.dataset.digitar) abrirManual(b.dataset.digitar);
         else if (b.dataset.resumo) abrirResumo(b.dataset.resumo);
     };
+    $('pnCopiarLink').onclick = async () => {
+        try { await navigator.clipboard.writeText(linkPublico(atual.dados.slug)); aviso('Link copiado.'); }
+        catch (e) { aviso('Não deu para copiar: ' + linkPublico(atual.dados.slug), 8000); }
+    };
+    $('cardPainel').addEventListener('click', async e => {
+        if (e.target.id === 'pnConferir') { e.target.disabled = true; await buscarTodos(); }
+        if (e.target.id === 'pnCopiarResumo') {
+            try { await navigator.clipboard.writeText($('pnTexto').textContent); aviso('Resumo copiado.'); }
+            catch (err) { aviso('Não deu para copiar; selecione o texto e copie.'); }
+        }
+    });
     $('mmSalvar').onclick = salvarManual;
     $('mmCancelar').onclick = () => { $('modalManual').style.display = 'none'; };
     $('mrFechar').onclick = () => { $('modalResumo').style.display = 'none'; };

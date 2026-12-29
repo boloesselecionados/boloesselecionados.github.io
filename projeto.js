@@ -113,7 +113,7 @@ function montar(pub) {
         $('tProximo').textContent = `Próximo concurso: ${prox.numero}`;
         const pubEm = pub.modo === 'concurso' ? (pub.publicadoEmPorConcurso || {})[String(prox.numero)] : pub.publicadoEm;
         $('pProximo').textContent = [
-            prox.data ? `Sorteio em ${dataBR(prox.data)}, às 20h` : '',
+            prox.data ? `Sorteio ${prox.prevista ? 'previsto para' : 'em'} ${dataBR(prox.data)}, às 20h` : '',
             cart.length ? `${plural(cart.length, 'cartão registrado', 'cartões registrados')}${pubEm ? ` em ${new Date(pubEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}` : 'Cartões ainda não publicados'
         ].filter(Boolean).join(' · ');
         $('cartoesProximo').innerHTML = htmlCartoes(cart, null);
@@ -138,7 +138,7 @@ function montar(pub) {
     // lista de concursos, do mais recente para o mais antigo
     const lista = [...(pub.concursos || [])].sort((a, b) => b.numero - a.numero);
     $('listaConcursos').innerHTML = lista.map(c => {
-        let info = dataBR(c.data).slice(0, 5), dir = '', chip = '';
+        let info = dataBR(c.data).slice(0, 5) + (c.prevista && c.data ? ' (prevista)' : ''), dir = '', chip = '';
         if (c.status === 'apurado') {
             const p = FAIXAS.reduce((s, f) => s + ((c.faixas || {})[f] || 0), 0);
             const maior = Math.max(0, ...(c.acertos || []));
