@@ -5333,6 +5333,93 @@ async function exportarCartoes() {
 // ============================================
 // GERAR LINKS DOS PARTICIPANTES
 // ============================================
+// ============================================
+// v161: ACHAR UMA PESSOA — digita o nome (ou telefone) e vê todos os bolões
+// dela, com o link de cada um logo abaixo. Pedido do usuário: "tenho que
+// consultar um a um... quero escrever o nome e ver todos os bolões".
+// ============================================
+// Puro (testável): agrupa por pessoa (telefone; sem telefone, nome) as que
+// batem com o termo. Todas as palavras digitadas precisam estar no nome
+// (sem acento/maiúscula); 4+ dígitos também procuram no telefone.
+function buscarPessoasNosBoloes(listaBoloes, termo) {
+    const t = semAcento(String(termo || '')).toLowerCase().trim();
+    const digitos = String(termo || '').replace(/\D/g, '');
+    const palavras = t.split(/\s+/).filter(Boolean);
+    if (t.replace(/\s/g, '').length < 2 && digitos.length < 4) return [];
+    const pessoas = new Map();
+    for (const b of listaBoloes || []) {
+        for (const p of (b && b.participantes) || []) {
+            if (!p || !p.nome) continue;
+            const nomeN = semAcento(String(p.nome)).toLowerCase();
+            const tel = String(p.telefone || '').replace(/\D/g, '');
+            const porNome = palavras.length && palavras.every(w => nomeN.includes(w));
+            const porTel = digitos.length >= 4 && tel.includes(digitos);
+            if (!porNome && !porTel) continue;
+            const chave = _chavePessoaFinanceiro(p.nome, p.telefone);
+            if (!pessoas.has(chave)) pessoas.set(chave, { nome: String(p.nome).trim(), telefone: p.telefone || '', boloes: [] });
+            const pe = pessoas.get(chave);
+            if (pe.boloes.some(x => x.id === b.id)) continue;
+            pe.boloes.push({ id: b.id, titulo: b.titulo || 'Bolão', loteria: b.loteria || '', cotas: p.quantidadeCotas || 1, situacao: p.situacao || '' });
+        }
+    }
+    const lista = [...pessoas.values()];
+    lista.forEach(pe => pe.boloes.sort((x, y) => x.titulo.localeCompare(y.titulo, 'pt-BR')));
+    return lista.sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'));
+}
+// Puro (testável): texto pronto para o WhatsApp, sem valores.
+function textoBoloesPessoa(pe, linkFn) {
+    const linhas = [`Bolões de ${pe.nome}:`, ''];
+    for (const b of pe.boloes) linhas.push(`• ${b.titulo}`, linkFn(b.id), '');
+    return linhas.join('\n').trim();
+}
+let _bpUltimo = [], _bpTimer = null;
+async function _bpRenderizar() {
+    const inp = document.getElementById('buscaPessoaGlobal'), out = document.getElementById('buscaPessoaResultado');
+    if (!inp || !out) return;
+    const termo = inp.value;
+    let lista;
+    try { lista = await obterBoloesPublicados(); }
+    catch (e) { out.innerHTML = '<div class="empty-state">❌ Não carregou os bolões. Confira a internet e tente de novo.</div>'; return; }
+    if (inp.value !== termo) return;  // digitou mais enquanto carregava
+    if (!termo.trim()) { out.innerHTML = '<div class="dica-bolao">Mostra todos os bolões em que a pessoa participa, com o link de cada um.</div>'; _bpUltimo = []; return; }
+    _bpUltimo = buscarPessoasNosBoloes(lista, termo);
+    if (!_bpUltimo.length) { out.innerHTML = '<div class="empty-state">Ninguém com esse nome ou telefone nos bolões.</div>'; return; }
+    const rotSit = s => (s === 'quitado' || s === 'pago') ? '✅ Quitado' : '⏳ Em andamento';
+    out.innerHTML = (_bpUltimo.length > 1 ? `<div class="dica-bolao">${_bpUltimo.length} pessoas encontradas</div>` : '') + _bpUltimo.map((pe, i) => `
+        <div class="bp-pessoa">
+            <div class="bp-topo">
+                <div><div class="bp-nome">${escapeHtml(pe.nome)}</div>
+                <div class="bp-sub">${pe.telefone ? '📞 ' + escapeHtml(pe.telefone) + ' · ' : ''}${pe.boloes.length} ${pe.boloes.length === 1 ? 'bolão' : 'bolões'}</div></div>
+                <button type="button" data-bp-copiar-tudo="${i}">📱 Copiar todos os links</button>
+            </div>
+            ${pe.boloes.map(b => {
+                const link = gerarLinkParticipantes(b.id);
+                return `<div class="bp-bolao">
+                    <div class="bp-tit">${escapeHtml(b.titulo)}</div>
+                    <div class="bp-sub">🎰 ${escapeHtml(ROTULO_LOTERIA[b.loteria] || b.loteria || '—')} · 🎟️ ${escapeHtml(_txtCotas(b.cotas))} · ${rotSit(b.situacao)}</div>
+                    <div class="bp-link"><code>${escapeHtml(link)}</code>
+                        <button type="button" data-bp-copiar="${escapeHtml(link)}">📋 Copiar</button>
+                        <a href="${escapeHtml(link)}" target="_blank" rel="noopener">Abrir</a></div>
+                </div>`;
+            }).join('')}
+        </div>`).join('');
+}
+async function _bpCopiar(texto, ok) {
+    try { await navigator.clipboard.writeText(texto); showToast(ok, 'success'); }
+    catch (e) { showToast('⚠️ Não copiou. Segure o dedo no link para copiar.', 'warning'); }
+}
+document.addEventListener('input', e => {
+    if (!e.target || e.target.id !== 'buscaPessoaGlobal') return;
+    clearTimeout(_bpTimer);
+    _bpTimer = setTimeout(_bpRenderizar, 200);
+});
+document.addEventListener('click', e => {
+    const um = e.target.closest && e.target.closest('[data-bp-copiar]');
+    if (um) return _bpCopiar(um.dataset.bpCopiar, '✅ Link copiado');
+    const tudo = e.target.closest && e.target.closest('[data-bp-copiar-tudo]');
+    if (tudo) { const pe = _bpUltimo[Number(tudo.dataset.bpCopiarTudo)]; if (pe) _bpCopiar(textoBoloesPessoa(pe, gerarLinkParticipantes), '✅ Links copiados — é só colar no WhatsApp'); }
+});
+
 function gerarLinkParticipantes(bolaoId) {
     const baseUrl = new URL('participantes.html', window.location.href).href;
     return `${baseUrl}?bolao=${bolaoId}`;

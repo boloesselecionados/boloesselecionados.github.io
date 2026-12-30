@@ -248,6 +248,19 @@
         /* v146: frase "pra que serve", conferência do nome do bolão, cartões sem bolão */
         .aba-explica { font-size: 16px; line-height: 1.45; color: var(--cor-texto-sec); margin: -4px 4px 16px; max-width: 70ch; }
         .dica-bolao { font-size: 14px; line-height: 1.4; color: var(--cor-texto-sec); margin-top: 6px; }
+        /* v161: Achar uma pessoa */
+        .bp-resultado { margin-top: 10px; display: grid; gap: 12px; }
+        .bp-pessoa { border: 1px solid var(--cor-borda); border-radius: 14px; padding: 12px; background: var(--cor-superficie); }
+        .bp-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+        .bp-nome { font-weight: 700; font-size: 16px; }
+        .bp-sub { font-size: 13px; color: var(--cor-texto-sec); }
+        .bp-bolao { padding: 10px 0; border-top: 1px solid var(--cor-borda); }
+        .bp-bolao:first-of-type { border-top: 0; }
+        .bp-tit { font-weight: 600; font-size: 15px; }
+        .bp-link { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+        .bp-link code { flex: 1 1 100%; min-width: 0; font-size: 13px; background: var(--cor-fundo, #f1f5f9); padding: 6px 8px; border-radius: 8px; overflow-wrap: anywhere; }
+        .bp-link button, .bp-link a, .bp-topo button { min-height: 40px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--cor-borda); background: #fff; color: #0f172a; font-size: 14px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+        .bp-topo button { background: #16a34a; color: #fff; border-color: #16a34a; font-weight: 600; }
         .dica-bolao.ok { color: #166534; }
         .dica-bolao.alerta { color: #b45309; font-weight: 600; }
         .dica-bolao .insc-link { font-size: 14px; }
@@ -1712,7 +1725,7 @@
     <!-- TOP BAR -->
     <!-- ============================================ -->
     <div class="top-bar">
-        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v160</span></div>
+        <div class="logo">🎲 BOLÕES SELECIONADOS<span class="version">Administração · v161</span></div>
         <div class="stats">
             <div class="stat" id="bootProgress" style="display:none;">⏳ Carregando… 0%</div>
             <div class="stat" id="totalCartoes">📊 0 cartões</div>
@@ -1818,6 +1831,7 @@
                     <button type="button" data-ir="cartoes/lista" data-foco="buscaCartoesLista"><span>🔎 Achar um cartão (números ou código)</span><span>Cartões › Meus cartões</span></button>
                     <button type="button" data-ir="cartoes/lista" data-selecionar="1"><span>🏷️ Mudar cartões de bolão ou apagar</span><span>Meus cartões › Selecionar</span></button>
                     <button type="button" data-ir="cartoes/sugestoes"><span>📡 Ver quais cotas comprar</span><span>Cartões › Sugestões</span></button>
+                    <button type="button" data-ir="boloes/situacao" data-foco="buscaPessoaGlobal"><span>🔎 Ver todos os bolões de uma pessoa (com links)</span><span>Bolões › Pessoas › Achar uma pessoa</span></button>
                     <button type="button" data-ir="boloes/situacao"><span>👥 Ver quem está em cada bolão</span><span>Bolões › Pessoas</span></button>
                     <button type="button" data-ir="dinheiro/atrasados"><span>💰 Cobrar quem está devendo</span><span>Dinheiro › Atrasados</span></button>
                     <button type="button" data-ir="boloes/site"><span>🌐 Mostrar ou esconder um bolão no site</span><span>Bolões › No site</span></button>
@@ -2491,6 +2505,12 @@
                 <!-- DETALHES DO BOLÃO (v114): tudo de um bolão num lugar só —
                      participantes, cotas, quem pagou, quem está em atraso. -->
                 <div class="subsecao-painel" data-grupo="boloes" data-sub="detalhes" style="display:block;">
+                <!-- v161: digitar o nome e ver todos os bolões da pessoa, com o link de cada um -->
+                <div class="card">
+                    <div class="card-header">🔎 Achar uma pessoa</div>
+                    <input type="search" id="buscaPessoaGlobal" aria-label="Nome ou telefone da pessoa" class="form-control" placeholder="Digite o nome ou o telefone" autocomplete="off" style="font-size:16px;">
+                    <div id="buscaPessoaResultado" class="bp-resultado"><div class="dica-bolao">Mostra todos os bolões em que a pessoa participa, com o link de cada um.</div></div>
+                </div>
                 <div class="card">
                     <div class="card-header">👥 Pessoas do bolão</div>
                     <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
