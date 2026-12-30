@@ -1651,7 +1651,7 @@ async function confirmarImportacaoPdf() {
     // reimportar um PDF antigo só completa as cotas, não duplica cartão).
     let gruposOk = 0;
     for (const rec of recibos) {
-        try { await gerencialRegistrarGrupo(cfg.loteria, cfg.concurso, rec.chaves, rec.cotas, null, rec.loterica); gruposOk++; }
+        try { await gerencialRegistrarGrupo(cfg.loteria, cfg.concurso, rec.chaves, rec.cotas, null, rec.loterica, cfg.bolao); gruposOk++; }
         catch (e) { console.error('Cotas do recibo não gravadas:', e); }
     }
     hideLoading();
@@ -9943,7 +9943,10 @@ function _idGrupoCotas(loteria, concurso, chaves, total) {
 // recibo soma as suas cotas em `recibos` (chave = número da cota do
 // recibo), então importar o mesmo PDF 2x não conta 2x, e 2 recibos do
 // mesmo bolão somam 2/35.
-async function gerencialRegistrarGrupo(loteria, concurso, chaves, cotas, chaveRecibo = null, loterica = null) {
+// v162: `bolao` = bolão em que o recibo foi cadastrado (bolaoRecibo[recibo]).
+// O mesmo bolão da Caixa pode ter cotas compradas para bolões nossos
+// diferentes (caso real: Mega 3100, 47 jogos); cada bolão usa só as suas.
+async function gerencialRegistrarGrupo(loteria, concurso, chaves, cotas, chaveRecibo = null, loterica = null, bolao = null) {
     const ordenadas = [...new Set(chaves)].sort();
     const id = _idGrupoCotas(loteria, concurso, ordenadas, cotas.total);
     const recibo = chaveRecibo || (cotas.numero ? 'cota' + cotas.numero : 'r' + _hashTexto(ordenadas.join(';')));
@@ -9952,6 +9955,7 @@ async function gerencialRegistrarGrupo(loteria, concurso, chaves, cotas, chaveRe
         recibos: { [recibo]: cotas.nossas }, atualizadoEm: new Date().toISOString()
     };
     if (loterica) doc.loterica = loterica;  // v123
+    if (bolao) doc.bolaoRecibo = { [recibo]: _nomeBolao(bolao) };  // v162
     await db.collection('gerencial_cotas').doc(id).set(doc, { merge: true });
 }
 
@@ -10052,7 +10056,16 @@ function _mapaFracaoCotas(grupos, loteria, concurso) {
     for (const g of grupos || []) {
         if (g.loteria !== loteria || String(g.concurso) !== String(concurso) || !(g.cotasTotal > 0)) continue;
         const nossas = Object.values(g.recibos || {}).reduce((s, v) => s + (Number(v) || 0), 0);
-        for (const ch of g.chaves || []) mapa.set(ch, { nossas, total: g.cotasTotal, fracao: nossas / g.cotasTotal, loterica: g.loterica || null });
+        // v162: cotas de cada bolão nosso, quando o recibo diz de qual bolão é
+        let porBolao = null;
+        if (g.bolaoRecibo && typeof g.bolaoRecibo === 'object') {
+            porBolao = new Map();
+            for (const [rec, q] of Object.entries(g.recibos || {})) {
+                const b = g.bolaoRecibo[rec];
+                if (b) porBolao.set(_nomeBolao(b), (porBolao.get(_nomeBolao(b)) || 0) + (Number(q) || 0));
+            }
+        }
+        for (const ch of g.chaves || []) mapa.set(ch, { nossas, total: g.cotasTotal, fracao: nossas / g.cotasTotal, loterica: g.loterica || null, porBolao });
     }
     return mapa;
 }
@@ -10062,6 +10075,25 @@ function _mapaFracaoCotas(grupos, loteria, concurso) {
 function consolidarConcurso(loteria, cartoesConcurso, res, faixasRateio, grupos, concurso) {
     const faixas = _faixasConsolidado(loteria, faixasRateio);
     const fracoes = _mapaFracaoCotas(grupos, loteria, concurso);
+    // v162: jogo de cota que aparece em mais de um bolão nosso no concurso.
+    // Cada bolão usa só as próprias cotas (bolaoRecibo); sem essa informação,
+    // a parte fica "sem cotas" em vez de somar as cotas do grupo inteiro em
+    // cada bolão (antes contava em dobro).
+    const bolsDaChave = new Map();
+    for (const c of cartoesConcurso) {
+        if (c.tipoParticipacao !== 'cota') continue;
+        const ch = _chaveCartaoGerencial(c);
+        if (!bolsDaChave.has(ch)) bolsDaChave.set(ch, new Set());
+        bolsDaChave.get(ch).add(_nomeBolao(c.bolao));
+    }
+    const fracaoDoCartao = c => {
+        const ch = _chaveCartaoGerencial(c);
+        const fr = fracoes.get(ch);
+        if (!fr) return null;
+        if ((bolsDaChave.get(ch) || new Set()).size <= 1) return fr;
+        const n = fr.porBolao ? fr.porBolao.get(_nomeBolao(c.bolao)) : undefined;
+        return n > 0 ? { ...fr, nossas: n, fracao: n / fr.total } : null;
+    };
     const porBolao = new Map();
     const novoResumo = nome => ({ nome, cartoes: 0, melhor: null, faixas: {}, bruto: 0, nossa: 0, semCota: [], valorIndisponivel: false, melhorCartao: null });
     const total = novoResumo('TOTAL');
@@ -10081,7 +10113,7 @@ function consolidarConcurso(loteria, cartoesConcurso, res, faixasRateio, grupos,
             else bruto += q * f.valor;
         }
         const ehCota = c.tipoParticipacao === 'cota';
-        const fr = ehCota ? fracoes.get(_chaveCartaoGerencial(c)) : { fracao: 1 };
+        const fr = ehCota ? fracaoDoCartao(c) : { fracao: 1 };
         if (Object.keys(qtds).length) {
             const premios = faixas.filter(f => qtds[f.faixa]).map(f => ({ rotulo: f.rotulo, qtd: qtds[f.faixa], valor: f.valor }));
             premiados.push({
@@ -10428,7 +10460,7 @@ async function _consInformarCotas(loteria, concurso, bolao) {
     const total = parseInt(prompt(`Bolão "${bolao.nome}": total de cotas do bolão da Caixa?`, ''), 10);
     if (!(total >= nossas)) { showToast('⚠️ Total de cotas inválido.', 'warning'); return; }
     try {
-        await gerencialRegistrarGrupo(loteria, concurso, bolao.semCota.map(_chaveCartaoGerencial), { nossas, total }, 'manual');
+        await gerencialRegistrarGrupo(loteria, concurso, bolao.semCota.map(_chaveCartaoGerencial), { nossas, total }, 'manual', null, bolao.nome);
         showToast('✅ Cotas registradas!', 'success');
         await abrirConsolidado(true);
     } catch (e) {
